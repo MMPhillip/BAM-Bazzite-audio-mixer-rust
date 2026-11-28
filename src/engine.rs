@@ -13,7 +13,7 @@ impl Engine {
     pub fn command(&mut self, command: Command) -> bool { control::apply(&mut self.mixer, command) }
     pub fn upsert(&mut self, node: Node) -> bool {
         let id = node.id;
-        let exists = self.graph.nodes().any(|n| n.id == id);
+        let exists = self.graph.contains(id);
         if !exists {
             self.generation = self.generation.checked_add(1).expect("generation exhausted");
             self.devices.register(id, self.generation);
