@@ -22,6 +22,9 @@ struct bam_pa_info {
 struct bam_pa_session {
     pa_mainloop *loop;
     pa_context *context;
+    uint32_t owned_monitor;
+    uint32_t owned_stream;
+    uint32_t owned_bridge;
 };
 struct bam_pa_query {
     struct bam_pa_info *items;
@@ -31,6 +34,8 @@ struct bam_pa_query {
     int error;
 };
 struct bam_pa_success { int finished; int success; };
+/* The three IDs are kept only for modules successfully created by this session. */
+int bam_pa_dual_stop(struct bam_pa_session *s, unsigned timeout_ms);
 
 static uint64_t now_ms(void) {
     struct timespec t = {0};
@@ -82,6 +87,9 @@ static void bam_pa_success_cb(pa_context *c, int success, void *userdata) {
 }
 void bam_pa_close(struct bam_pa_session *s) {
     if (!s) return;
+    if (s->context && pa_context_get_state(s->context)==PA_CONTEXT_READY) {
+        (void)bam_pa_dual_stop(s,500);
+    }
     if (s->context) {
         pa_context_disconnect(s->context);
         pa_context_unref(s->context);
@@ -92,6 +100,9 @@ void bam_pa_close(struct bam_pa_session *s) {
 struct bam_pa_session *bam_pa_open(unsigned timeout_ms) {
     struct bam_pa_session *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
+    s->owned_monitor=PA_INVALID_INDEX;
+    s->owned_stream=PA_INVALID_INDEX;
+    s->owned_bridge=PA_INVALID_INDEX;
     s->loop = pa_mainloop_new();
     if (!s->loop) goto fail;
     s->context = pa_context_new(pa_mainloop_get_api(s->loop), "BAM native stream controller");
@@ -247,4 +258,148 @@ int bam_pa_route(struct bam_pa_session *s, uint32_t input, unsigned bus,
     if (!checked.found || checked.sink != target) return 15;
     *observed_sink=checked.sink;
     return 0;
+}
+
+/*
+ * Experimental opt-in Dual Mix topology:
+ *   application -> BAM Monitor null sink
+ *               -> monitor source -> loopback -> BAM Stream null sink
+ * This mirrors the Monitor BUS mix, not arbitrary hardware and not an
+ * independent per-application mix. No subprocesses or physical sink writes.
+ */
+struct bam_pa_dual_info {
+    uint32_t monitor_sink;
+    uint32_t stream_sink;
+    uint32_t bridge_module;
+};
+struct bam_module_load {
+    uint32_t id;
+    int finished;
+};
+static void bam_module_load_cb(pa_context *ctx,uint32_t idx,void *userdata) {
+    (void)ctx;
+    struct bam_module_load *q=userdata;
+    q->id=idx;
+    q->finished=1;
+}
+static int bam_module_load_named(struct bam_pa_session *s,
+                                 const char *name,const char *args,
+                                 uint32_t *id,unsigned timeout_ms) {
+    if (bam_pa_poll(s)) return 5;
+    struct bam_module_load q={.id=PA_INVALID_INDEX};
+    pa_operation *op=pa_context_load_module(
+        s->context,name,args,bam_module_load_cb,&q);
+    int code=bam_pa_wait(s,op,&q.finished,timeout_ms);
+    if (code) return code;
+    if (q.id==PA_INVALID_INDEX) return 7;
+    *id=q.id;
+    return 0;
+}
+static int bam_module_unload_owned(struct bam_pa_session *s,
+                                   uint32_t *id,unsigned timeout_ms) {
+    if (*id==PA_INVALID_INDEX) return 0;
+    if (bam_pa_poll(s)) return 5;
+    struct bam_pa_success done={0};
+    pa_operation *op=pa_context_unload_module(
+        s->context,*id,bam_pa_success_cb,&done);
+    int code=bam_pa_wait(s,op,&done.finished,timeout_ms);
+    if (code) return code;
+    if (!done.success) return 7;
+    *id=PA_INVALID_INDEX;
+    return 0;
+}
+static int bam_wait_for_bus(struct bam_pa_session *s,unsigned bus,
+                            uint32_t *index,unsigned timeout_ms) {
+    uint64_t deadline=now_ms()+(timeout_ms?timeout_ms:BAM_PA_TIMEOUT_MS);
+    int code=4;
+    do {
+        code=bam_pa_bus_index(s,bus,index,timeout_ms);
+        if (code!=4) return code;
+        usleep(10000);
+    } while(now_ms()<deadline);
+    return code;
+}
+struct bam_module_presence {int finished;int found;};
+static void bam_module_info_cb(pa_context *ctx,const pa_module_info *info,
+                               int eol,void *userdata) {
+    (void)ctx;
+    struct bam_module_presence *q=userdata;
+    if (eol){q->finished=1;return;}
+    if (!info){q->finished=1;return;}
+    if (info->name && strcmp(info->name,"module-loopback")==0)
+        q->found=1;
+}
+static int bam_verify_bridge(struct bam_pa_session *s,unsigned timeout_ms) {
+    if (s->owned_bridge==PA_INVALID_INDEX) return 18;
+    if (bam_pa_poll(s)) return 5;
+    struct bam_module_presence q={0};
+    pa_operation *op=pa_context_get_module_info(
+        s->context,s->owned_bridge,bam_module_info_cb,&q);
+    int code=bam_pa_wait(s,op,&q.finished,timeout_ms);
+    if (code) return code;
+    return q.found ? 0 : 15;
+}
+int bam_pa_dual_status(struct bam_pa_session *s,
+                       struct bam_pa_dual_info *out,unsigned timeout_ms) {
+    if (!s || !out) return 2;
+    if (s->owned_monitor==PA_INVALID_INDEX ||
+        s->owned_stream==PA_INVALID_INDEX ||
+        s->owned_bridge==PA_INVALID_INDEX) return 18;
+    int code=bam_verify_bridge(s,timeout_ms);
+    if (code) return code;
+    code=bam_pa_bus_index(s,0,&out->monitor_sink,timeout_ms);
+    if (code) return code;
+    code=bam_pa_bus_index(s,1,&out->stream_sink,timeout_ms);
+    if (code) return code;
+    if (out->monitor_sink==out->stream_sink) return 15;
+    out->bridge_module=s->owned_bridge;
+    return 0;
+}
+int bam_pa_dual_stop(struct bam_pa_session *s,unsigned timeout_ms) {
+    if (!s) return 2;
+    if (s->owned_monitor==PA_INVALID_INDEX &&
+        s->owned_stream==PA_INVALID_INDEX &&
+        s->owned_bridge==PA_INVALID_INDEX) return 18;
+    /* Never unload an externally created module. */
+    int first=0;
+    int code=bam_module_unload_owned(s,&s->owned_bridge,timeout_ms);
+    if (code && !first) first=code;
+    code=bam_module_unload_owned(s,&s->owned_stream,timeout_ms);
+    if (code && !first) first=code;
+    code=bam_module_unload_owned(s,&s->owned_monitor,timeout_ms);
+    if (code && !first) first=code;
+    return first;
+}
+int bam_pa_dual_start(struct bam_pa_session *s,
+                      struct bam_pa_dual_info *out,unsigned timeout_ms) {
+    if (!s || !out) return 2;
+    if (s->owned_monitor!=PA_INVALID_INDEX ||
+        s->owned_stream!=PA_INVALID_INDEX ||
+        s->owned_bridge!=PA_INVALID_INDEX) return 17;
+    uint32_t existing=0;
+    int code=bam_pa_bus_index(s,0,&existing,timeout_ms);
+    if (code==0) return 17; /* Refuse to claim externally owned sinks. */
+    if (code!=4) return code;
+    code=bam_pa_bus_index(s,1,&existing,timeout_ms);
+    if (code==0) return 17;
+    if (code!=4) return code;
+    code=bam_module_load_named(s,"module-null-sink",
+               "sink_name=bam_monitor",&s->owned_monitor,timeout_ms);
+    if (code) goto rollback;
+    code=bam_wait_for_bus(s,0,&existing,timeout_ms);
+    if (code) goto rollback;
+    code=bam_module_load_named(s,"module-null-sink",
+               "sink_name=bam_stream",&s->owned_stream,timeout_ms);
+    if (code) goto rollback;
+    code=bam_wait_for_bus(s,1,&existing,timeout_ms);
+    if (code) goto rollback;
+    code=bam_module_load_named(s,"module-loopback",
+               "source=bam_monitor.monitor sink=bam_stream latency_msec=40",
+               &s->owned_bridge,timeout_ms);
+    if (code) goto rollback;
+    code=bam_pa_dual_status(s,out,timeout_ms);
+    if (!code) return 0;
+rollback:
+    (void)bam_pa_dual_stop(s,timeout_ms);
+    return code;
 }
