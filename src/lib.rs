@@ -52,3 +52,5 @@ pub mod ipc;
 
 #[cfg(feature = "native")]
 pub mod native;
+
+pub mod recovery;
