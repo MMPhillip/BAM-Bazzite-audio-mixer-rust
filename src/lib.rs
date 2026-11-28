@@ -54,3 +54,6 @@ pub mod ipc;
 pub mod native;
 
 pub mod recovery;
+
+#[cfg(feature="pulse")]
+pub mod pulse;

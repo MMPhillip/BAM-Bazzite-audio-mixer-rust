@@ -1,6 +1,6 @@
 [package]
 name = "bam-core"
-version = "0.2.0-alpha.12"
+version = "0.2.0-alpha.13"
 edition = "2021"
 
 [lib]
@@ -9,6 +9,7 @@ path = "src/lib.rs"
 [features]
 default = []
 native = ["dep:pipewire"]
+pulse = []
 
 [dependencies]
 pipewire = { version = "0.8", optional = true }
@@ -31,3 +32,8 @@ required-features = ["native"]
 [[bin]]
 name = "bam-daemon"
 path = "src/bin/daemon.rs"
+
+[[bin]]
+name = "bam-pulse-control"
+path = "src/bin/pulse_control.rs"
+required-features = ["pulse"]
