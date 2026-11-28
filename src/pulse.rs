@@ -11,13 +11,19 @@ pub struct SinkInput {
     pub mute:i32,
 }
 #[repr(C)]
-#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct DualState {
     pub monitor_sink:u32,
     pub stream_sink:u32,
     pub bridge_module:u32,
     pub monitor_name:[u8;96],
     pub stream_name:[u8;96],
+}
+impl Default for DualState {
+    fn default()->Self {
+        Self{monitor_sink:0,stream_sink:0,bridge_module:0,
+             monitor_name:[0u8;96],stream_name:[0u8;96]}
+    }
 }
 impl DualState {
     pub fn names(&self)->Option<(&str,&str)> {
