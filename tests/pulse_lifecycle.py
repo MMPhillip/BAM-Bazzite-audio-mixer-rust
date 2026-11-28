@@ -163,12 +163,29 @@ def main(binary, generator, daemon_binary):
                 raise AssertionError(f"daemon volume mismatch: {measured}")
             print(f"PASS: persistent daemon volume confirmed by independent CLI readback ({measured:.3f})")
 
-            # BAM creates two private null sinks and a one-way Monitor -> Stream bridge.
+            # Regression: old Python BAM / abandoned legacy modules may already
+            # reserve the old fixed sink names. Never hijack or unload them.
+            for legacy in ("bam_monitor","bam_stream"):
+                created=command(["pactl","load-module","module-null-sink",
+                                 f"sink_name={legacy}"],env)
+                if created.returncode!=0:
+                    raise AssertionError(f"cannot provision legacy sink {legacy}: {created.stderr}")
+            print("PASS: legacy bam_monitor and bam_stream coexist before Rust Dual startup")
+
+            # BAM creates private per-session null sinks and a one-way bridge.
             if ipc(daemon_socket,"pulse dual status")!="ERR pulse-18":
                 raise AssertionError("Dual topology should be inactive initially")
             started=ipc(daemon_socket,"pulse dual start")
             if not started.startswith("OK dual monitor=") or " bridge=" not in started:
                 raise AssertionError(f"cannot create Dual topology: {started}")
+            labels=dict(part.split("=",1) for part in started.split()[2:])
+            monitor_name=labels.get("monitor_name","")
+            stream_name=labels.get("stream_name","")
+            if not monitor_name.startswith("bam_rust_") or not stream_name.startswith("bam_rust_"):
+                raise AssertionError(f"unique names missing from status: {started}")
+            if monitor_name==stream_name or monitor_name in ("bam_monitor","bam_stream") or stream_name in ("bam_monitor","bam_stream"):
+                raise AssertionError("Rust dual endpoints collided with legacy sinks")
+            print(f"PASS: BAM session-specific names {monitor_name} and {stream_name}")
             if ipc(daemon_socket,"pulse dual start")!="ERR pulse-17":
                 raise AssertionError("starting Dual twice should be rejected")
             if ipc(daemon_socket,"pulse dual status")!=started:
@@ -196,7 +213,8 @@ def main(binary, generator, daemon_binary):
             for bus,sink in (("monitor",monitor_sink),("stream",stream_sink)):
                 result=ipc(daemon_socket,f"pulse route {index} {bus}")
                 if result!=f"OK observed-route sink={sink}":
-                    diagnostic=command(["pactl","move-sink-input",str(index),f"bam_{bus}"],env)
+                    diagnostic=command(["pactl","move-sink-input",str(index),
+                                        monitor_name if bus=="monitor" else stream_name],env)
                     raise AssertionError(
                         f"native routing not confirmed: {result}; "
                         f"pactl diagnostic rc={diagnostic.returncode}; "
@@ -218,13 +236,13 @@ def main(binary, generator, daemon_binary):
             rawfile=pathlib.Path(root)/"stream-capture.raw"
             with rawfile.open("wb") as capture_file:
                 capture=subprocess.Popen(
-                    ["parec","--device=bam_stream.monitor","--raw",
+                    ["parec",f"--device={stream_name}.monitor","--raw",
                      "--format=s16le","--rate=48000","--channels=1"],
                     env=env,stdout=capture_file,stderr=streamlog)
                 try:
                     time.sleep(0.8)
                     played=subprocess.run(
-                        ["paplay","--device=bam_monitor",str(tonefile)],env=env,
+                        ["paplay",f"--device={monitor_name}",str(tonefile)],env=env,
                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                         text=True,timeout=12)
                     if played.returncode:
@@ -250,9 +268,11 @@ def main(binary, generator, daemon_binary):
                 sinks=command(["pactl","--format=json","list","sinks"],env)
                 if sinks.returncode!=0:return None
                 names={str(sink.get("name","")) for sink in json.loads(sinks.stdout)}
-                return True if "bam_monitor" not in names and "bam_stream" not in names else None
+                if "bam_monitor" not in names or "bam_stream" not in names:
+                    raise AssertionError("BAM touched pre-existing legacy audio sinks")
+                return True if monitor_name not in names and stream_name not in names else None
             until(virtual_sinks_gone,timeout=12)
-            print("PASS: dual stop unloads only BAM-owned virtual devices")
+            print("PASS: dual stop unloads only BAM-owned virtual devices, preserving legacy sinks")
 
             # Graceful daemon termination also cleans up modules it created.
             again=ipc(daemon_socket,"pulse dual start")
