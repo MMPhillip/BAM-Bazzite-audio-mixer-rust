@@ -1,0 +1,33 @@
+name: BAM Rust CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core:
+    name: Core tests (no native dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run unit tests
+        run: cargo test --all-targets
+      - name: Build release binaries
+        run: cargo build --release
+  pipewire:
+    name: Native PipeWire compile check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config
+      - name: Test native feature
+        run: cargo test --all-targets --features native
+      - name: Build native release
+        run: cargo build --release --features native
+      - name: Compile experimental SPA encoder
+        run: cc -std=gnu11 -Wall -Wextra $(pkg-config --cflags libspa-0.2) -c native/props.c -o /tmp/bam-props.o
