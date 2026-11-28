@@ -49,3 +49,6 @@ pub mod graph;
 pub mod device;
 pub mod engine;
 pub mod ipc;
+
+#[cfg(feature = "native")]
+pub mod native;
