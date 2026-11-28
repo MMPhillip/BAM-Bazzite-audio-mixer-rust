@@ -3,6 +3,7 @@
 This never connects to the host's real audio server or physical devices.
 """
 import os
+import json
 import socket
 import pathlib
 import subprocess
@@ -155,6 +156,39 @@ def main(binary, generator, daemon_binary):
             if abs(measured-0.65)>0.015:
                 raise AssertionError(f"daemon volume mismatch: {measured}")
             print(f"PASS: persistent daemon volume confirmed by independent CLI readback ({measured:.3f})")
+
+            # Two isolated virtual endpoints: moving a stream is not duplication.
+            for sink_name in ("bam_monitor", "bam_stream"):
+                created=command(["pactl","load-module","module-null-sink",
+                                 f"sink_name={sink_name}"],env)
+                if created.returncode!=0:
+                    raise AssertionError(f"cannot create {sink_name}: {created.stderr}")
+            reply=ipc(daemon_socket,"pulse busses")
+            if not reply.startswith("OK busses monitor="):
+                raise AssertionError(f"cannot discover virtual busses: {reply}")
+            busses=dict(part.split("=",1) for part in reply.split()[2:])
+            monitor_sink=int(busses["monitor"])
+            stream_sink=int(busses["stream"])
+            if monitor_sink==stream_sink:
+                raise AssertionError("virtual sink indices must be distinct")
+            print(f"PASS: distinct virtual Monitor/Stream sinks discovered ({monitor_sink}, {stream_sink})")
+
+            def independent_sink(stream_id):
+                info=command(["pactl","--format=json","list","sink-inputs"],env)
+                if info.returncode!=0:
+                    raise AssertionError(f"server query failed: {info.stderr}")
+                for item in json.loads(info.stdout):
+                    if int(item["index"])==stream_id:
+                        return int(item["sink"])
+                raise AssertionError("synthetic playback stream disappeared")
+
+            for bus,sink in (("monitor",monitor_sink),("stream",stream_sink)):
+                result=ipc(daemon_socket,f"pulse route {index} {bus}")
+                if result!=f"OK observed-route sink={sink}":
+                    raise AssertionError(f"routing not confirmed: {result}")
+                if independent_sink(index)!=sink:
+                    raise AssertionError(f"independent readback failed for {bus}")
+                print(f"PASS: application stream routed to virtual {bus} sink {sink}")
 
             # The Pulse server is deliberately restarted while BAM stays alive.
             # The daemon must not return a stale success while the server is down.
