@@ -166,3 +166,79 @@ int bam_pa_set(struct bam_pa_session *s, uint32_t index,
     if (is_mute) return observed.mute == (value != 0.f) ? 0 : 15;
     return isfinite(observed.gain) && fabsf(observed.gain - value) <= 0.015f ? 0 : 15;
 }
+
+/* Audio routing: permit only dedicated BAM virtual sinks, never hardware sinks.
+ * The stream can have one target sink at a time; true simultaneous Dual Mix
+ * will require additional PipeWire links or loopback streams.
+ */
+#include <string.h>
+struct bam_sink_lookup {
+    uint32_t index;
+    int found;
+    int finished;
+};
+static void bam_sink_lookup_cb(pa_context *c, const pa_sink_info *info,
+                               int eol, void *userdata) {
+    (void)c;
+    struct bam_sink_lookup *q = userdata;
+    if (eol) { q->finished=1; return; }
+    if (!info) { q->finished=1; return; }
+    q->index=info->index;
+    q->found=1;
+}
+struct bam_stream_sink_lookup {
+    uint32_t sink;
+    int found;
+    int finished;
+};
+static void bam_stream_sink_cb(pa_context *c, const pa_sink_input_info *info,
+                               int eol, void *userdata) {
+    (void)c;
+    struct bam_stream_sink_lookup *q = userdata;
+    if (eol) { q->finished=1; return; }
+    if (!info) { q->finished=1; return; }
+    q->sink=info->sink;
+    q->found=1;
+}
+static const char *bam_bus_name(unsigned bus) {
+    return bus==0 ? "bam_monitor" : bus==1 ? "bam_stream" : NULL;
+}
+int bam_pa_bus_index(struct bam_pa_session *s, unsigned bus,
+                     uint32_t *index, unsigned timeout_ms) {
+    const char *name=bam_bus_name(bus);
+    if (!s || !index || !name) return 2;
+    if (bam_pa_poll(s)) return 5;
+    struct bam_sink_lookup q={0};
+    pa_operation *op=pa_context_get_sink_info_by_name(
+        s->context,name,bam_sink_lookup_cb,&q);
+    int code=bam_pa_wait(s,op,&q.finished,timeout_ms);
+    if (code) return code;
+    if (!q.found) return 4;
+    *index=q.index;
+    return 0;
+}
+int bam_pa_route(struct bam_pa_session *s, uint32_t input, unsigned bus,
+                 uint32_t *observed_sink, unsigned timeout_ms) {
+    if (!s || !observed_sink || !bam_bus_name(bus)) return 2;
+    /* Confirm that both the stream and the target bus currently exist. */
+    struct bam_pa_info before={0};
+    int code=bam_pa_read(s,input,&before,timeout_ms);
+    if (code) return code;
+    uint32_t target=0;
+    code=bam_pa_bus_index(s,bus,&target,timeout_ms);
+    if (code) return code;
+    struct bam_pa_success done={0};
+    pa_operation *op=pa_context_move_sink_input_by_index(
+        s->context,input,target,bam_pa_success_cb,&done);
+    code=bam_pa_wait(s,op,&done.finished,timeout_ms);
+    if (code) return code;
+    if (!done.success) return 7;
+    struct bam_stream_sink_lookup checked={0};
+    op=pa_context_get_sink_input_info(s->context,input,
+                                       bam_stream_sink_cb,&checked);
+    code=bam_pa_wait(s,op,&checked.finished,timeout_ms);
+    if (code) return code;
+    if (!checked.found || checked.sink != target) return 15;
+    *observed_sink=checked.sink;
+    return 0;
+}
