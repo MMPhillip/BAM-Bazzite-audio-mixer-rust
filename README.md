@@ -2,7 +2,7 @@
 
 Early development workspace for a native Linux audio mixer.
 
-> **Development status: alpha.7.** The native stream-control backend now submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
+> **Development status: alpha.8.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
 
 ## CI and building
 
@@ -41,6 +41,21 @@ cargo run --features native --bin bam-node-control -- mute 42 true --apply
 **Important:** A successful call means the request entered the PipeWire protocol. This is not proof that WirePlumber or the node applied it. The backend currently does not observe actual value changes, verify audio output, handle all route configurations or guarantee request timeouts. Do not use `--apply` for production audio or during livestreams.
 
 `bam-daemon` remains an isolated **model-only** local IPC daemon. It does not change audio devices.
+
+
+## Persistent experimental daemon (alpha.8)
+
+The default `bam-daemon` is unchanged and **model-only**. With the `native` build feature, there is an additional, explicitly opt-in mode:
+
+```sh
+cargo run --features native --bin bam-daemon -- --native
+```
+
+This starts a **separate** socket at `$XDG_RUNTIME_DIR/bam-rust-native-alpha/control.sock`. It does not replace the Python BAM or its service. The PipeWire connection and stream-proxy cache are retained between local IPC commands. Only application stream nodes may be modified.
+
+Native IPC protocol (one line per connection): `nodes`, `node <id> gain <0.0..1.0>`, `node <id> mute <true|false>`. Existing model commands still work, but are not connected to actual routing. Returned `OK submitted-unverified` means protocol submission only, **not** confirmation of applied volume.
+
+Caveats: registry events are currently pumped when requests arrive rather than continuously; no automatic reconnection, no confirmed parameter observation, no full Dual Mix, and commands may block briefly up to the bounded PipeWire sync timeout. This is an experimental integration point, not a usable mixer. Avoid applying commands to production streams.
 
 ## Roadmap
 
