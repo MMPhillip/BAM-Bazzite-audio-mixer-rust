@@ -172,6 +172,7 @@ int bam_pa_set(struct bam_pa_session *s, uint32_t index,
  * will require additional PipeWire links or loopback streams.
  */
 #include <string.h>
+#include <stdio.h>
 struct bam_sink_lookup {
     uint32_t index;
     int found;
@@ -232,7 +233,12 @@ int bam_pa_route(struct bam_pa_session *s, uint32_t input, unsigned bus,
         s->context,input,target,bam_pa_success_cb,&done);
     code=bam_pa_wait(s,op,&done.finished,timeout_ms);
     if (code) return code;
-    if (!done.success) return 7;
+    if (!done.success) {
+        int err = pa_context_errno(s->context);
+        fprintf(stderr, "BAM route rejected: input=%u target=%u pulse_errno=%d (%s)\n",
+                input, target, err, pa_strerror(err));
+        return 7;
+    }
     struct bam_stream_sink_lookup checked={0};
     op=pa_context_get_sink_input_info(s->context,input,
                                        bam_stream_sink_cb,&checked);

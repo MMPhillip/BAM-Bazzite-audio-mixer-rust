@@ -185,7 +185,11 @@ def main(binary, generator, daemon_binary):
             for bus,sink in (("monitor",monitor_sink),("stream",stream_sink)):
                 result=ipc(daemon_socket,f"pulse route {index} {bus}")
                 if result!=f"OK observed-route sink={sink}":
-                    raise AssertionError(f"routing not confirmed: {result}")
+                    diagnostic=command(["pactl","move-sink-input",str(index),f"bam_{bus}"],env)
+                    raise AssertionError(
+                        f"native routing not confirmed: {result}; "
+                        f"pactl diagnostic rc={diagnostic.returncode}; "
+                        f"stderr={diagnostic.stderr.strip()}")
                 if independent_sink(index)!=sink:
                     raise AssertionError(f"independent readback failed for {bus}")
                 print(f"PASS: application stream routed to virtual {bus} sink {sink}")
