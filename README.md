@@ -2,7 +2,7 @@
 
 Early development workspace for a native Linux audio mixer.
 
-> **Development status: alpha.9.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
+> **Development status: alpha.10.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
 
 ## CI and building
 
@@ -43,7 +43,7 @@ cargo run --features native --bin bam-node-control -- mute 42 true --apply
 By default, `bam-daemon` is still **model-only**. Native mode is an isolated explicit opt-in; it does not change hardware devices.
 
 
-## Persistent experimental daemon (alpha.9)
+## Persistent experimental daemon (alpha.10)
 
 The default `bam-daemon` is unchanged and **model-only**. With the `native` build feature, there is an additional, explicitly opt-in mode:
 
@@ -53,11 +53,16 @@ cargo run --features native --bin bam-daemon -- --native
 
 This starts a **separate** socket at `$XDG_RUNTIME_DIR/bam-rust-native-alpha/control.sock`. It does not replace the Python BAM or its service. The PipeWire connection and stream-proxy cache are retained between local IPC commands. Only application stream nodes may be modified.
 
-Native IPC protocol (one line per connection): `nodes`, `node <id> gain <0.0..1.0>`, `node <id> mute <true|false>`. Existing model commands still work, but are not connected to actual routing. Returned `OK submitted-unverified` means protocol submission only, **not** confirmation of applied volume.
+Native IPC protocol (one line per connection): `nodes`, `node <id> read`, `node <id> gain <0.0..1.0>`, `node <id> mute <true|false>`, and optional trailing `verify` on gain/mute commands. Existing model commands still work, but are not connected to actual routing.
+
+- Without `verify`, the daemon still returns `OK submitted-unverified` for a successful protocol submission.
+- `node <id> read` independently queries the node's SPA Props using `pw_node_enum_params` and reports only **actually observed** fields as `OK observed-props volume=... mute=...`. Unavailable properties are omitted; no default gain or mute is fabricated.
+- With `verify`, a write is compared with the independently enumerated SPA Props. Only a matching readback returns `OK observed-props`. Unsupported reads return `ERR native-15` and mismatched values return `ERR unverified-mismatch`.
+- Readback means the **node reports the requested SPA Props**, not that the audio is audible or that a WirePlumber-managed stream volume has necessarily changed. No real audio environment has yet validated this behavior.
 
 Recovery: the daemon polls native events while idle, performs bounded periodic health checks and automatically reconnects using exponential retry backoff (250 ms to 8 s). It also recovers stale local IPC sockets after unexpected termination. Failed audio writes are **never replayed**, because their outcome may be uncertain. Commands issued during an outage return `ERR native-21`; a failed write is never presented as successfully applied.
 
-Caveats: no confirmed parameter observation, no full Dual Mix, and native commands may block briefly while the server connection is retried. This is an experimental integration point, not a usable mixer. Avoid applying commands to production streams.
+Caveats: SPA Props readback is implemented but not yet validated against real PipeWire/WirePlumber streams; no full Dual Mix, and native commands may block briefly while the server connection is retried. This is an experimental integration point, not a usable mixer. Avoid applying commands to production streams.
 
 ## Roadmap
 
