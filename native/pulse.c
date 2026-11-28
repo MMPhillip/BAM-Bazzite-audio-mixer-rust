@@ -11,6 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <ctype.h>
+#define BAM_OUTPUT_NAME_SIZE 160
 #define BAM_BUS_NAME_SIZE 96
 
 #define BAM_PA_MAX 256
@@ -27,6 +29,8 @@ struct bam_pa_session {
     uint32_t owned_monitor;
     uint32_t owned_stream;
     uint32_t owned_bridge;
+    uint32_t owned_headphone_bridge;
+    char headphone_sink[BAM_OUTPUT_NAME_SIZE];
     char monitor_name[BAM_BUS_NAME_SIZE];
     char stream_name[BAM_BUS_NAME_SIZE];
 };
@@ -40,6 +44,7 @@ struct bam_pa_query {
 struct bam_pa_success { int finished; int success; };
 /* The three IDs are kept only for modules successfully created by this session. */
 int bam_pa_dual_stop(struct bam_pa_session *s, unsigned timeout_ms);
+int bam_pa_monitor_detach(struct bam_pa_session *s, unsigned timeout_ms);
 
 static uint64_t now_ms(void) {
     struct timespec t = {0};
@@ -107,6 +112,7 @@ struct bam_pa_session *bam_pa_open(unsigned timeout_ms) {
     s->owned_monitor=PA_INVALID_INDEX;
     s->owned_stream=PA_INVALID_INDEX;
     s->owned_bridge=PA_INVALID_INDEX;
+    s->owned_headphone_bridge=PA_INVALID_INDEX;
     /* A new unpredictable-in-practice name per daemon session avoids stealing
      * old BAM/Python sinks or claiming abandoned modules after a crash. */
     struct timespec stamp={0};
@@ -382,7 +388,9 @@ int bam_pa_dual_stop(struct bam_pa_session *s,unsigned timeout_ms) {
         s->owned_bridge==PA_INVALID_INDEX) return 18;
     /* Never unload an externally created module. */
     int first=0;
-    int code=bam_module_unload_owned(s,&s->owned_bridge,timeout_ms);
+    int code=bam_pa_monitor_detach(s,timeout_ms);
+    if (code && code!=18 && !first) first=code;
+    code=bam_module_unload_owned(s,&s->owned_bridge,timeout_ms);
     if (code && !first) first=code;
     code=bam_module_unload_owned(s,&s->owned_stream,timeout_ms);
     if (code && !first) first=code;
@@ -431,5 +439,93 @@ int bam_pa_dual_start(struct bam_pa_session *s,
     if (!code) return 0;
 rollback:
     (void)bam_pa_dual_stop(s,timeout_ms);
+    return code;
+}
+
+/* Opt-in physical monitor output. A second loopback carries Monitor to a
+ * selected ALSA or Bluetooth sink. No default device, volume, or mute changes.
+ * Names are strictly validated before they become module arguments.
+ */
+struct bam_pa_monitor_output {
+    uint32_t sink_index;
+    uint32_t module_id;
+    char sink_name[BAM_OUTPUT_NAME_SIZE];
+};
+static int bam_allowed_output(const char *name) {
+    if (!name) return 0;
+    if (strncmp(name,"alsa_output.",12)!=0 &&
+        strncmp(name,"bluez_output.",13)!=0) return 0;
+    size_t length=strnlen(name,BAM_OUTPUT_NAME_SIZE);
+    if (length>=BAM_OUTPUT_NAME_SIZE || length<15) return 0;
+    for (size_t i=0;i<length;i++) {
+        unsigned char ch=(unsigned char)name[i];
+        if (!(isalnum(ch)||ch=='_'||ch=='-'||ch=='.'||ch==':')) return 0;
+    }
+    return 1;
+}
+static int bam_lookup_named_sink(struct bam_pa_session *s,
+                                  const char *name,uint32_t *index,
+                                  unsigned timeout_ms) {
+    if (!s || !name || !index) return 2;
+    if (bam_pa_poll(s)) return 5;
+    struct bam_sink_lookup q={0};
+    pa_operation *op=pa_context_get_sink_info_by_name(
+        s->context,name,bam_sink_lookup_cb,&q);
+    int code=bam_pa_wait(s,op,&q.finished,timeout_ms);
+    if (code) return code;
+    if (!q.found) return 4;
+    *index=q.index;
+    return 0;
+}
+int bam_pa_monitor_status(struct bam_pa_session *s,
+                           struct bam_pa_monitor_output *out,
+                           unsigned timeout_ms) {
+    if (!s || !out) return 2;
+    if (s->owned_headphone_bridge==PA_INVALID_INDEX) return 18;
+    if (bam_pa_poll(s)) return 5;
+    struct bam_module_presence q={0};
+    pa_operation *op=pa_context_get_module_info(
+        s->context,s->owned_headphone_bridge,bam_module_info_cb,&q);
+    int code=bam_pa_wait(s,op,&q.finished,timeout_ms);
+    if (code) return code;
+    if (!q.found) return 15;
+    code=bam_lookup_named_sink(s,s->headphone_sink,&out->sink_index,timeout_ms);
+    if (code) return code;
+    out->module_id=s->owned_headphone_bridge;
+    snprintf(out->sink_name,sizeof(out->sink_name),"%s",s->headphone_sink);
+    return 0;
+}
+int bam_pa_monitor_attach(struct bam_pa_session *s,const char *target,
+                           struct bam_pa_monitor_output *out,
+                           unsigned timeout_ms) {
+    if (!s || !out || !bam_allowed_output(target)) return 2;
+    if (s->owned_headphone_bridge!=PA_INVALID_INDEX) return 17;
+    struct bam_pa_dual_info dual={0};
+    int code=bam_pa_dual_status(s,&dual,timeout_ms);
+    if (code) return code;
+    uint32_t sink=0;
+    code=bam_lookup_named_sink(s,target,&sink,timeout_ms);
+    if (code) return code;
+    if (sink==dual.monitor_sink || sink==dual.stream_sink) return 2;
+    char args[440]={0};
+    int n=snprintf(args,sizeof(args),
+                   "source=%s.monitor sink=%s latency_msec=40",
+                   s->monitor_name,target);
+    if (n<0 || (size_t)n>=sizeof(args)) return 2;
+    code=bam_module_load_named(s,"module-loopback",args,
+                  &s->owned_headphone_bridge,timeout_ms);
+    if (code) return code;
+    snprintf(s->headphone_sink,sizeof(s->headphone_sink),"%s",target);
+    code=bam_pa_monitor_status(s,out,timeout_ms);
+    if (!code) return 0;
+    (void)bam_module_unload_owned(s,&s->owned_headphone_bridge,timeout_ms);
+    if (s->owned_headphone_bridge==PA_INVALID_INDEX) s->headphone_sink[0]='\0';
+    return code;
+}
+int bam_pa_monitor_detach(struct bam_pa_session *s,unsigned timeout_ms) {
+    if (!s) return 2;
+    if (s->owned_headphone_bridge==PA_INVALID_INDEX) return 18;
+    int code=bam_module_unload_owned(s,&s->owned_headphone_bridge,timeout_ms);
+    if (!code) s->headphone_sink[0]='\0';
     return code;
 }
