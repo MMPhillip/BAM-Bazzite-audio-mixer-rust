@@ -1,10 +1,10 @@
 //! Bounded IPC namespace for real pipewire-pulse sink-input control.
 #![cfg(feature = "pulse")]
-use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::{SinkInput, VirtualBus}};
+use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::{SinkInput, VirtualBus, DualState}};
 use std::io::{self, BufRead, Write};
 
 #[derive(Clone,Debug,PartialEq)]
-pub enum PulseCommand { List, Busses, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
+pub enum PulseCommand { List, Busses, DualStart, DualStop, DualStatus, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
 pub trait PulseControl {
     fn list(&mut self)->Result<Vec<SinkInput>,i32>;
     fn read(&mut self,index:u32)->Result<SinkInput,i32>;
@@ -12,6 +12,9 @@ pub trait PulseControl {
     fn mute(&mut self,index:u32,mute:bool)->Result<(),i32>;
     fn bus_index(&mut self,_bus:VirtualBus)->Result<u32,i32>{Err(23)}
     fn route(&mut self,_index:u32,_bus:VirtualBus)->Result<u32,i32>{Err(23)}
+    fn dual_start(&mut self)->Result<DualState,i32>{Err(23)}
+    fn dual_stop(&mut self)->Result<(),i32>{Err(23)}
+    fn dual_status(&mut self)->Result<DualState,i32>{Err(23)}
 }
 pub fn parse_pulse(input:&str)->Option<PulseCommand> {
     let mut p=input.split_whitespace();
@@ -19,6 +22,16 @@ pub fn parse_pulse(input:&str)->Option<PulseCommand> {
     let op=p.next()?;
     if op=="list" && p.next().is_none(){return Some(PulseCommand::List);}
     if op=="busses" && p.next().is_none(){return Some(PulseCommand::Busses);}
+    if op=="dual" {
+        let action=p.next()?;
+        if p.next().is_some(){return None;}
+        return match action {
+            "start"=>Some(PulseCommand::DualStart),
+            "stop"=>Some(PulseCommand::DualStop),
+            "status"=>Some(PulseCommand::DualStatus),
+            _=>None,
+        };
+    }
     let index=p.next()?.parse::<u32>().ok()?;
     match op {
         "route"=>{
@@ -53,6 +66,18 @@ pub fn serve_one_pulse<R:BufRead,W:Write,T:PulseControl>(
     };
     if let Some(cmd)=parse_pulse(command){
         return match cmd {
+            PulseCommand::DualStart=>match pulse.dual_start(){
+                Ok(x)=>writeln!(out,"OK dual monitor={} stream={} bridge={}",x.monitor_sink,x.stream_sink,x.bridge_module),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
+            PulseCommand::DualStop=>match pulse.dual_stop(){
+                Ok(())=>out.write_all(b"OK dual-stopped\n"),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
+            PulseCommand::DualStatus=>match pulse.dual_status(){
+                Ok(x)=>writeln!(out,"OK dual monitor={} stream={} bridge={}",x.monitor_sink,x.stream_sink,x.bridge_module),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
             PulseCommand::Busses=>{
                 match pulse.bus_index(VirtualBus::Monitor) {
                     Err(code)=>writeln!(out,"ERR pulse-{code}"),
@@ -99,12 +124,29 @@ mod tests {
     use super::*;
     fn info()->SinkInput{SinkInput{index:11,channels:2,gain:0.4,mute:1}}
     #[derive(Default)]
-    struct Mock {gain:Option<f32>,mute:Option<bool>,route:Option<(u32,VirtualBus)>,fail:bool}
+    struct Mock {gain:Option<f32>,mute:Option<bool>,route:Option<(u32,VirtualBus)>,dual:bool,fail:bool}
     impl PulseControl for Mock {
         fn list(&mut self)->Result<Vec<SinkInput>,i32>{if self.fail{Err(21)}else{Ok(vec![info()])}}
         fn read(&mut self,_index:u32)->Result<SinkInput,i32>{if self.fail{Err(21)}else{Ok(info())}}
         fn gain(&mut self,_index:u32,v:f32)->Result<(),i32>{self.gain=Some(v);if self.fail{Err(21)}else{Ok(())}}
         fn mute(&mut self,_index:u32,v:bool)->Result<(),i32>{self.mute=Some(v);if self.fail{Err(21)}else{Ok(())}}
+        fn dual_start(&mut self)->Result<DualState,i32>{
+            if self.fail{return Err(21);}
+            if self.dual{return Err(17);}
+            self.dual=true;
+            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9})
+        }
+        fn dual_status(&mut self)->Result<DualState,i32>{
+            if self.fail{return Err(21);}
+            if !self.dual{return Err(18);}
+            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9})
+        }
+        fn dual_stop(&mut self)->Result<(),i32>{
+            if self.fail{return Err(21);}
+            if !self.dual{return Err(18);}
+            self.dual=false;
+            Ok(())
+        }
         fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{
             if self.fail{Err(21)}else{Ok(if bus==VirtualBus::Monitor{7}else{8})}
         }
@@ -130,6 +172,11 @@ mod tests {
         assert!(parse_pulse("pulse route 11 hardware").is_none());
         assert!(parse_pulse("pulse route 11 monitor extra").is_none());
         assert_eq!(parse_pulse("pulse busses"),Some(PulseCommand::Busses));
+        assert_eq!(parse_pulse("pulse dual start"),Some(PulseCommand::DualStart));
+        assert_eq!(parse_pulse("pulse dual stop"),Some(PulseCommand::DualStop));
+        assert_eq!(parse_pulse("pulse dual status"),Some(PulseCommand::DualStatus));
+        assert!(parse_pulse("pulse dual start more").is_none());
+        assert!(parse_pulse("pulse dual restart").is_none());
     }
     #[test]fn real_namespaced_roundtrip(){
         let mut m=Mock::default();
@@ -143,6 +190,12 @@ mod tests {
         assert_eq!(ask(&mut m,"pulse busses"),"OK busses monitor=7 stream=8\n");
         assert_eq!(ask(&mut m,"pulse route 11 stream"),"OK observed-route sink=8\n");
         assert_eq!(m.route,Some((11,VirtualBus::Stream)));
+        assert_eq!(ask(&mut m,"pulse dual status"),"ERR pulse-18\n");
+        assert_eq!(ask(&mut m,"pulse dual start"),"OK dual monitor=7 stream=8 bridge=9\n");
+        assert_eq!(ask(&mut m,"pulse dual start"),"ERR pulse-17\n");
+        assert_eq!(ask(&mut m,"pulse dual status"),"OK dual monitor=7 stream=8 bridge=9\n");
+        assert_eq!(ask(&mut m,"pulse dual stop"),"OK dual-stopped\n");
+        assert_eq!(ask(&mut m,"pulse dual stop"),"ERR pulse-18\n");
     }
     #[test]fn failure_is_not_success(){
         let mut m=Mock{fail:true,..Default::default()};
@@ -150,6 +203,8 @@ mod tests {
         assert_eq!(ask(&mut m,"pulse list"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse read 11"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse route 11 monitor"),"ERR pulse-21\n");
+        assert_eq!(ask(&mut m,"pulse dual start"),"ERR pulse-21\n");
+        assert_eq!(ask(&mut m,"pulse dual status"),"ERR pulse-21\n");
     }
     #[test]fn unknown_request_does_not_execute(){
         let mut m=Mock::default();

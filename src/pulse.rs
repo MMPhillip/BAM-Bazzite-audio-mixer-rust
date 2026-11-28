@@ -10,6 +10,13 @@ pub struct SinkInput {
     pub gain:f32,
     pub mute:i32,
 }
+#[repr(C)]
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct DualState {
+    pub monitor_sink:u32,
+    pub stream_sink:u32,
+    pub bridge_module:u32,
+}
 #[link(name="bam_pulse_control",kind="static")]
 #[link(name="pulse")]
 extern "C" {
@@ -20,6 +27,9 @@ extern "C" {
     fn bam_pa_set(s:*mut c_void,index:u32,is_mute:i32,value:f32,timeout_ms:u32)->i32;
     fn bam_pa_bus_index(s:*mut c_void,bus:u32,index:*mut u32,timeout_ms:u32)->i32;
     fn bam_pa_route(s:*mut c_void,index:u32,bus:u32,observed_sink:*mut u32,timeout_ms:u32)->i32;
+    fn bam_pa_dual_start(s:*mut c_void,info:*mut DualState,timeout_ms:u32)->i32;
+    fn bam_pa_dual_stop(s:*mut c_void,timeout_ms:u32)->i32;
+    fn bam_pa_dual_status(s:*mut c_void,info:*mut DualState,timeout_ms:u32)->i32;
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum VirtualBus { Monitor, Stream }
@@ -72,6 +82,20 @@ impl PulseSession {
         let code=unsafe{bam_pa_route(self.ptr.as_ptr(),index,bus.code(),&mut observed,1000)};
         if code==0{Ok(observed)}else{Err(code)}
     }
+    pub fn dual_start(&mut self)->Result<DualState,i32> {
+        let mut info=DualState::default();
+        let code=unsafe{bam_pa_dual_start(self.ptr.as_ptr(),&mut info,1000)};
+        if code==0{Ok(info)}else{Err(code)}
+    }
+    pub fn dual_stop(&mut self)->Result<(),i32> {
+        let code=unsafe{bam_pa_dual_stop(self.ptr.as_ptr(),1000)};
+        if code==0{Ok(())}else{Err(code)}
+    }
+    pub fn dual_status(&mut self)->Result<DualState,i32> {
+        let mut info=DualState::default();
+        let code=unsafe{bam_pa_dual_status(self.ptr.as_ptr(),&mut info,1000)};
+        if code==0{Ok(info)}else{Err(code)}
+    }
 }
 impl Drop for PulseSession {fn drop(&mut self){unsafe{bam_pa_close(self.ptr.as_ptr())}}}
 impl PulseControl for PulseSession {
@@ -81,6 +105,9 @@ impl PulseControl for PulseSession {
     fn mute(&mut self,id:u32,value:bool)->Result<(),i32> {self.set_mute(id,value)}
     fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{PulseSession::bus_index(self,bus)}
     fn route(&mut self,id:u32,bus:VirtualBus)->Result<u32,i32>{PulseSession::route(self,id,bus)}
+    fn dual_start(&mut self)->Result<DualState,i32>{PulseSession::dual_start(self)}
+    fn dual_stop(&mut self)->Result<(),i32>{PulseSession::dual_stop(self)}
+    fn dual_status(&mut self)->Result<DualState,i32>{PulseSession::dual_status(self)}
 }
 /// Single-threaded persistent libpulse connection with bounded retries.
 /// Never replays a failed write; success requires readback inside libpulse.
@@ -125,6 +152,27 @@ impl ResilientPulse{
     }
 }
 impl PulseControl for ResilientPulse {
+    fn dual_start(&mut self)->Result<DualState,i32> {
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.dual_start();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn dual_stop(&mut self)->Result<(),i32> {
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.dual_stop();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn dual_status(&mut self)->Result<DualState,i32> {
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.dual_status();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
     fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{
         self.maintain();
         let Some(s)=self.session.as_mut()else{return Err(21)};
@@ -178,6 +226,10 @@ mod tests {
         assert_eq!(VirtualBus::parse("Speakers"),None);
         assert_eq!(VirtualBus::Monitor.code(),0);
         assert_eq!(VirtualBus::Stream.code(),1);
+    }
+    #[test] fn dual_state_layout_is_c_compatible() {
+        assert_eq!(std::mem::size_of::<DualState>(),12);
+        assert_eq!(std::mem::align_of::<DualState>(),4);
     }
     #[test] fn sink_input_layout_is_c_compatible() {
         assert_eq!(std::mem::size_of::<SinkInput>(),16);
