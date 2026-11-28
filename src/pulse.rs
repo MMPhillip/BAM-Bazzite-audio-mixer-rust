@@ -16,6 +16,19 @@ pub struct DualState {
     pub monitor_sink:u32,
     pub stream_sink:u32,
     pub bridge_module:u32,
+    pub monitor_name:[u8;96],
+    pub stream_name:[u8;96],
+}
+impl DualState {
+    pub fn names(&self)->Option<(&str,&str)> {
+        fn decode(bytes:&[u8])->Option<&str> {
+            let end=bytes.iter().position(|&b|b==0)?;
+            std::str::from_utf8(&bytes[..end]).ok()
+        }
+        let monitor=decode(&self.monitor_name)?;
+        let stream=decode(&self.stream_name)?;
+        if monitor.is_empty()||stream.is_empty(){None}else{Some((monitor,stream))}
+    }
 }
 #[link(name="bam_pulse_control",kind="static")]
 #[link(name="pulse")]
@@ -228,8 +241,15 @@ mod tests {
         assert_eq!(VirtualBus::Stream.code(),1);
     }
     #[test] fn dual_state_layout_is_c_compatible() {
-        assert_eq!(std::mem::size_of::<DualState>(),12);
+        assert_eq!(std::mem::size_of::<DualState>(),204);
         assert_eq!(std::mem::align_of::<DualState>(),4);
+    }
+    #[test] fn dual_name_is_safely_decoded() {
+        let mut state=DualState::default();
+        assert_eq!(state.names(),None);
+        state.monitor_name[..11].copy_from_slice(b"bam_monitor");
+        state.stream_name[..10].copy_from_slice(b"bam_stream");
+        assert_eq!(state.names(),Some(("bam_monitor","bam_stream")));
     }
     #[test] fn sink_input_layout_is_c_compatible() {
         assert_eq!(std::mem::size_of::<SinkInput>(),16);

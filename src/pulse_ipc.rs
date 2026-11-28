@@ -5,6 +5,14 @@ use std::io::{self, BufRead, Write};
 
 #[derive(Clone,Debug,PartialEq)]
 pub enum PulseCommand { List, Busses, DualStart, DualStop, DualStatus, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
+fn dual_message(x:&DualState)->String {
+    let mut message=format!("OK dual monitor={} stream={} bridge={}",
+                            x.monitor_sink,x.stream_sink,x.bridge_module);
+    if let Some((monitor,stream))=x.names(){
+        message.push_str(&format!(" monitor_name={monitor} stream_name={stream}"));
+    }
+    message
+}
 pub trait PulseControl {
     fn list(&mut self)->Result<Vec<SinkInput>,i32>;
     fn read(&mut self,index:u32)->Result<SinkInput,i32>;
@@ -67,7 +75,7 @@ pub fn serve_one_pulse<R:BufRead,W:Write,T:PulseControl>(
     if let Some(cmd)=parse_pulse(command){
         return match cmd {
             PulseCommand::DualStart=>match pulse.dual_start(){
-                Ok(x)=>writeln!(out,"OK dual monitor={} stream={} bridge={}",x.monitor_sink,x.stream_sink,x.bridge_module),
+                Ok(x)=>writeln!(out,"{}",dual_message(&x)),
                 Err(code)=>writeln!(out,"ERR pulse-{code}"),
             },
             PulseCommand::DualStop=>match pulse.dual_stop(){
@@ -75,7 +83,7 @@ pub fn serve_one_pulse<R:BufRead,W:Write,T:PulseControl>(
                 Err(code)=>writeln!(out,"ERR pulse-{code}"),
             },
             PulseCommand::DualStatus=>match pulse.dual_status(){
-                Ok(x)=>writeln!(out,"OK dual monitor={} stream={} bridge={}",x.monitor_sink,x.stream_sink,x.bridge_module),
+                Ok(x)=>writeln!(out,"{}",dual_message(&x)),
                 Err(code)=>writeln!(out,"ERR pulse-{code}"),
             },
             PulseCommand::Busses=>{
@@ -134,12 +142,12 @@ mod tests {
             if self.fail{return Err(21);}
             if self.dual{return Err(17);}
             self.dual=true;
-            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9})
+            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9,..DualState::default()})
         }
         fn dual_status(&mut self)->Result<DualState,i32>{
             if self.fail{return Err(21);}
             if !self.dual{return Err(18);}
-            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9})
+            Ok(DualState{monitor_sink:7,stream_sink:8,bridge_module:9,..DualState::default()})
         }
         fn dual_stop(&mut self)->Result<(),i32>{
             if self.fail{return Err(21);}
@@ -196,6 +204,15 @@ mod tests {
         assert_eq!(ask(&mut m,"pulse dual status"),"OK dual monitor=7 stream=8 bridge=9\n");
         assert_eq!(ask(&mut m,"pulse dual stop"),"OK dual-stopped\n");
         assert_eq!(ask(&mut m,"pulse dual stop"),"ERR pulse-18\n");
+    }
+    #[test]fn successful_dual_message_includes_runtime_names(){
+        let mut x=DualState{monitor_sink:13,stream_sink:19,bridge_module:4,..DualState::default()};
+        let a=b"bam_rust_124_monitor";
+        let b=b"bam_rust_124_stream";
+        x.monitor_name[..a.len()].copy_from_slice(a);
+        x.stream_name[..b.len()].copy_from_slice(b);
+        assert_eq!(dual_message(&x),
+            "OK dual monitor=13 stream=19 bridge=4 monitor_name=bam_rust_124_monitor stream_name=bam_rust_124_stream");
     }
     #[test]fn failure_is_not_success(){
         let mut m=Mock{fail:true,..Default::default()};
