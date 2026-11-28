@@ -14,6 +14,15 @@ use bam_core::{engine::Engine, ipc};
 use bam_core::native::ResilientNative;
 #[cfg(feature="pulse")]
 use bam_core::{pulse::ResilientPulse,pulse_ipc};
+#[cfg(feature="pulse")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(feature="pulse")]
+static STOP_REQUESTED:AtomicBool=AtomicBool::new(false);
+#[cfg(feature="pulse")]
+extern "C" fn stop_signal(_:libc::c_int) {
+    STOP_REQUESTED.store(true,Ordering::Relaxed);
+}
 
 struct SocketGuard { path: PathBuf, inode: u64 }
 impl Drop for SocketGuard {
@@ -68,6 +77,15 @@ fn main() -> io::Result<()> {
     }
     #[cfg(feature="pulse")]
     let mut pulse = if pulse_mode { Some(ResilientPulse::new()) } else { None };
+    #[cfg(feature="pulse")]
+    if pulse_mode {
+        // A graceful SIGTERM/SIGINT drops the pulse session, unloading only
+        // this daemon's own null-sink and loopback modules.
+        unsafe {
+            libc::signal(libc::SIGTERM,stop_signal as libc::sighandler_t);
+            libc::signal(libc::SIGINT,stop_signal as libc::sighandler_t);
+        }
+    }
 
     let runtime=std::env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"XDG_RUNTIME_DIR missing"))?;
@@ -87,6 +105,8 @@ fn main() -> io::Result<()> {
     let (listener,_guard)=bind_socket(&path)?;
     let mut engine=Engine::default();
     loop {
+        #[cfg(feature="pulse")]
+        if pulse_mode && STOP_REQUESTED.load(Ordering::Relaxed) { break; }
         #[cfg(feature="native")]
         if let Some(client)=native.as_mut() {
             client.maintain(); // heartbeat + bounded reconnect while IPC is idle
@@ -129,5 +149,6 @@ fn main() -> io::Result<()> {
         if let Err(e)=ipc::serve_one(&mut reader,&mut stream,&mut engine) {
             eprintln!("IPC: {e}");
         }
-    }
+        }
+    Ok(())
 }
