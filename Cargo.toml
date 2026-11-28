@@ -1,0 +1,23 @@
+[package]
+name = "bam-core"
+version = "0.2.0-alpha.6"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+native = ["dep:pipewire"]
+
+[dependencies]
+pipewire = { version = "0.8", optional = true }
+
+[[bin]]
+name = "bam-discover"
+path = "src/bin/discover.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-daemon"
+path = "src/bin/daemon.rs"
