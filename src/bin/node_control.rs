@@ -7,6 +7,7 @@ fn usage() {
     eprintln!("Without --apply this is a dry-run and does NOT change audio.");
 }
 
+#[link(name = "bam_pw_control", kind = "static")]
 extern "C" { fn bam_pw_set_stream_prop(node: u32, is_mute: i32, value: f32) -> i32; }
 
 fn main() -> ExitCode {
