@@ -1,6 +1,6 @@
 [package]
 name = "bam-core"
-version = "0.2.0-alpha.17"
+version = "0.2.0-alpha.18"
 edition = "2021"
 
 [lib]
@@ -36,4 +36,9 @@ path = "src/bin/daemon.rs"
 [[bin]]
 name = "bam-pulse-control"
 path = "src/bin/pulse_control.rs"
+required-features = ["pulse"]
+
+[[bin]]
+name = "bamctl"
+path = "src/bin/bamctl.rs"
 required-features = ["pulse"]

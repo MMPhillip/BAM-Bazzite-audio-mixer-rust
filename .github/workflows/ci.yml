@@ -57,7 +57,7 @@ jobs:
         run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon /tmp/bam-ci-stream
       - name: Build isolated PulseAudio-compatible silent source
         run: cc -std=gnu11 -Wall -Wextra -Werror tests/pulse_silent_stream.c -o /tmp/bam-pulse-ci-stream $(pkg-config --cflags --libs libpulse-simple)
-      - name: Verify live pipewire-pulse volume mute and virtual bus routing
+      - name: Verify live native Dual Mix mirror with nonzero audio and cleanup
         run: dbus-run-session -- python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream ./target/release/bam-daemon
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
@@ -68,4 +68,5 @@ jobs:
             target/release/bam-discover
             target/release/bam-node-control
             target/release/bam-pulse-control
+            target/release/bamctl
           if-no-files-found: error

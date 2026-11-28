@@ -149,6 +149,6 @@ fn main() -> io::Result<()> {
         if let Err(e)=ipc::serve_one(&mut reader,&mut stream,&mut engine) {
             eprintln!("IPC: {e}");
         }
-        }
+    }
     Ok(())
 }

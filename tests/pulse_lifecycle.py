@@ -4,6 +4,9 @@ This never connects to the host's real audio server or physical devices.
 """
 import os
 import json
+import math
+import struct
+import wave
 import socket
 import pathlib
 import subprocess
@@ -29,7 +32,7 @@ def command(args, env):
 
 def ipc(path, message):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(3)
+        client.settimeout(12)
         client.connect(str(path))
         client.sendall((message+"\n").encode("ascii"))
         data=bytearray()
@@ -160,12 +163,17 @@ def main(binary, generator, daemon_binary):
                 raise AssertionError(f"daemon volume mismatch: {measured}")
             print(f"PASS: persistent daemon volume confirmed by independent CLI readback ({measured:.3f})")
 
-            # Two isolated virtual endpoints: moving a stream is not duplication.
-            for sink_name in ("bam_monitor", "bam_stream"):
-                created=command(["pactl","load-module","module-null-sink",
-                                 f"sink_name={sink_name}"],env)
-                if created.returncode!=0:
-                    raise AssertionError(f"cannot create {sink_name}: {created.stderr}")
+            # BAM creates two private null sinks and a one-way Monitor -> Stream bridge.
+            if ipc(daemon_socket,"pulse dual status")!="ERR pulse-18":
+                raise AssertionError("Dual topology should be inactive initially")
+            started=ipc(daemon_socket,"pulse dual start")
+            if not started.startswith("OK dual monitor=") or " bridge=" not in started:
+                raise AssertionError(f"cannot create Dual topology: {started}")
+            if ipc(daemon_socket,"pulse dual start")!="ERR pulse-17":
+                raise AssertionError("starting Dual twice should be rejected")
+            if ipc(daemon_socket,"pulse dual status")!=started:
+                raise AssertionError("Dual status must match actual created endpoints")
+            print(f"PASS: BAM owns both virtual sinks and Monitor-to-Stream bridge ({started})")
             reply=ipc(daemon_socket,"pulse busses")
             if not reply.startswith("OK busses monitor="):
                 raise AssertionError(f"cannot discover virtual busses: {reply}")
@@ -196,6 +204,67 @@ def main(binary, generator, daemon_binary):
                 if independent_sink(index)!=sink:
                     raise AssertionError(f"independent readback failed for {bus}")
                 print(f"PASS: application stream routed to virtual {bus} sink {sink}")
+
+            # Check actual nonzero audio crosses Monitor -> Stream, not just topology.
+            # A synthesized original 440 Hz tone is played only to Monitor.
+            tonefile=pathlib.Path(root)/"bam-original-tone.wav"
+            with wave.open(str(tonefile),"wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(48000)
+                audio.writeframes(b"".join(
+                    struct.pack("<h",int(12000*math.sin(2*math.pi*440*n/48000)))
+                    for n in range(96000)))
+            rawfile=pathlib.Path(root)/"stream-capture.raw"
+            with rawfile.open("wb") as capture_file:
+                capture=subprocess.Popen(
+                    ["parec","--device=bam_stream.monitor","--raw",
+                     "--format=s16le","--rate=48000","--channels=1"],
+                    env=env,stdout=capture_file,stderr=streamlog)
+                try:
+                    time.sleep(0.8)
+                    played=subprocess.run(
+                        ["paplay","--device=bam_monitor",str(tonefile)],env=env,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                        text=True,timeout=12)
+                    if played.returncode:
+                        raise AssertionError(f"monitor playback failed: {played.stderr}")
+                    time.sleep(0.5)
+                finally:
+                    stop(capture)
+            pcm=rawfile.read_bytes()
+            sample_count=len(pcm)//2
+            peak=max((abs(s[0]) for s in struct.iter_unpack("<h",pcm[:sample_count*2])),
+                     default=0)
+            if sample_count<1000 or peak<900:
+                raise AssertionError(
+                    f"no confirmed nonzero Stream audio (samples={sample_count}, peak={peak})")
+            print(f"PASS: real nonzero signal duplicated from Monitor to Stream (peak={peak})")
+
+            stopped=ipc(daemon_socket,"pulse dual stop")
+            if stopped!="OK dual-stopped":
+                raise AssertionError(f"Dual cleanup not confirmed: {stopped}")
+            if ipc(daemon_socket,"pulse dual stop")!="ERR pulse-18":
+                raise AssertionError("Dual cleanup should be idempotently rejected")
+            def virtual_sinks_gone():
+                sinks=command(["pactl","--format=json","list","sinks"],env)
+                if sinks.returncode!=0:return None
+                names={str(sink.get("name","")) for sink in json.loads(sinks.stdout)}
+                return True if "bam_monitor" not in names and "bam_stream" not in names else None
+            until(virtual_sinks_gone,timeout=12)
+            print("PASS: dual stop unloads only BAM-owned virtual devices")
+
+            # Graceful daemon termination also cleans up modules it created.
+            again=ipc(daemon_socket,"pulse dual start")
+            if not again.startswith("OK dual monitor="):
+                raise AssertionError(f"Dual restart failed: {again}")
+            stop(daemon)
+            daemon=None
+            until(virtual_sinks_gone,timeout=12)
+            print("PASS: graceful daemon shutdown removes its own virtual modules")
+            daemon=subprocess.Popen([daemon_binary,"--pulse"],env=env,
+                                    stdout=daemonlog,stderr=subprocess.STDOUT)
+            until(daemon_connected,timeout=20)
 
             # The Pulse server is deliberately restarted while BAM stays alive.
             # The daemon must not return a stale success while the server is down.
