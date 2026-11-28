@@ -58,7 +58,7 @@ jobs:
       - name: Build isolated PulseAudio-compatible silent source
         run: cc -std=gnu11 -Wall -Wextra -Werror tests/pulse_silent_stream.c -o /tmp/bam-pulse-ci-stream $(pkg-config --cflags --libs libpulse-simple)
       - name: Verify live pipewire-pulse sink-input volume and mute
-        run: python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream
+        run: python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream ./target/release/bam-daemon
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
         with:
