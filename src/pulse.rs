@@ -18,6 +18,16 @@ extern "C" {
     fn bam_pa_list(s:*mut c_void,items:*mut SinkInput,capacity:usize,count:*mut usize,timeout_ms:u32)->i32;
     fn bam_pa_read(s:*mut c_void,index:u32,out:*mut SinkInput,timeout_ms:u32)->i32;
     fn bam_pa_set(s:*mut c_void,index:u32,is_mute:i32,value:f32,timeout_ms:u32)->i32;
+    fn bam_pa_bus_index(s:*mut c_void,bus:u32,index:*mut u32,timeout_ms:u32)->i32;
+    fn bam_pa_route(s:*mut c_void,index:u32,bus:u32,observed_sink:*mut u32,timeout_ms:u32)->i32;
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum VirtualBus { Monitor, Stream }
+impl VirtualBus {
+    pub fn parse(input:&str)->Option<Self> {
+        match input { "monitor"=>Some(Self::Monitor), "stream"=>Some(Self::Stream), _=>None }
+    }
+    pub fn code(self)->u32 {match self{Self::Monitor=>0,Self::Stream=>1}}
 }
 pub struct PulseSession {
     ptr:NonNull<c_void>,
@@ -52,6 +62,16 @@ impl PulseSession {
         let code=unsafe{bam_pa_set(self.ptr.as_ptr(),index,1,if mute{1.}else{0.},1000)};
         if code==0 {Ok(())} else {Err(code)}
     }
+    pub fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32> {
+        let mut index=0u32;
+        let code=unsafe{bam_pa_bus_index(self.ptr.as_ptr(),bus.code(),&mut index,1000)};
+        if code==0{Ok(index)}else{Err(code)}
+    }
+    pub fn route(&mut self,index:u32,bus:VirtualBus)->Result<u32,i32> {
+        let mut observed=0u32;
+        let code=unsafe{bam_pa_route(self.ptr.as_ptr(),index,bus.code(),&mut observed,1000)};
+        if code==0{Ok(observed)}else{Err(code)}
+    }
 }
 impl Drop for PulseSession {fn drop(&mut self){unsafe{bam_pa_close(self.ptr.as_ptr())}}}
 impl PulseControl for PulseSession {
@@ -59,6 +79,8 @@ impl PulseControl for PulseSession {
     fn read(&mut self,id:u32)->Result<SinkInput,i32> {PulseSession::read(self,id)}
     fn gain(&mut self,id:u32,value:f32)->Result<(),i32> {self.set_gain(id,value)}
     fn mute(&mut self,id:u32,value:bool)->Result<(),i32> {self.set_mute(id,value)}
+    fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{PulseSession::bus_index(self,bus)}
+    fn route(&mut self,id:u32,bus:VirtualBus)->Result<u32,i32>{PulseSession::route(self,id,bus)}
 }
 /// Single-threaded persistent libpulse connection with bounded retries.
 /// Never replays a failed write; success requires readback inside libpulse.
@@ -103,6 +125,20 @@ impl ResilientPulse{
     }
 }
 impl PulseControl for ResilientPulse {
+    fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.bus_index(bus);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn route(&mut self,id:u32,bus:VirtualBus)->Result<u32,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.route(id,bus);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
     fn list(&mut self)->Result<Vec<SinkInput>,i32>{
         self.maintain();
         let Some(s)=self.session.as_mut()else{return Err(21)};
@@ -136,6 +172,13 @@ impl PulseControl for ResilientPulse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn bus_selection_is_strict() {
+        assert_eq!(VirtualBus::parse("monitor"),Some(VirtualBus::Monitor));
+        assert_eq!(VirtualBus::parse("stream"),Some(VirtualBus::Stream));
+        assert_eq!(VirtualBus::parse("Speakers"),None);
+        assert_eq!(VirtualBus::Monitor.code(),0);
+        assert_eq!(VirtualBus::Stream.code(),1);
+    }
     #[test] fn sink_input_layout_is_c_compatible() {
         assert_eq!(std::mem::size_of::<SinkInput>(),16);
         assert_eq!(std::mem::align_of::<SinkInput>(),4);
