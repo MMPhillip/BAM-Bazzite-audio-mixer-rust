@@ -41,6 +41,10 @@ jobs:
           if ./target/release/bam-node-control mute 15 maybe; then exit 1; fi
       - name: Compile experimental SPA encoder
         run: cc -std=gnu11 -Wall -Wextra $(pkg-config --cflags libspa-0.2) -c native/props.c -o /tmp/bam-props.o
+      - name: Test SPA Props decoding without a running audio server
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror $(pkg-config --cflags libspa-0.2) tests/observe.c -o /tmp/bam-observe
+          /tmp/bam-observe
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
         with:
