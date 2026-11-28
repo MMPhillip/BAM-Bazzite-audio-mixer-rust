@@ -37,7 +37,7 @@ pub fn serve_one<R: BufRead,W: Write>(r:&mut R,w:&mut W,e:&mut Engine)->io::Resu
 #[derive(Debug, Clone, PartialEq)]
 pub enum NativeCommand { List, Set(u32, crate::device::Change) }
 pub trait NodeController {
-    fn list_nodes(&mut self) -> Vec<u32>;
+    fn list_nodes(&mut self) -> Result<Vec<u32>, i32>;
     fn set_node(&mut self, node: u32, change: crate::device::Change) -> Result<(), i32>;
 }
 pub fn parse_native(s: &str) -> Option<NativeCommand> {
@@ -81,7 +81,10 @@ pub fn serve_one_native<R: BufRead, W: Write, T: NodeController>(
     if let Some(cmd) = parse_native(s) {
         return match cmd {
             NativeCommand::List => {
-                let nodes = native.list_nodes();
+                let nodes = match native.list_nodes() {
+                    Ok(nodes) => nodes,
+                    Err(code) => return writeln!(w, "ERR native-{code}"),
+                };
                 write!(w, "OK streams")?;
                 for id in nodes { write!(w, " {id}")?; }
                 w.write_all(b"\n")
@@ -104,7 +107,7 @@ mod native_tests {
     use crate::device::Change;
     struct Mock { last: Option<(u32,Change)> }
     impl NodeController for Mock {
-        fn list_nodes(&mut self) -> Vec<u32> { vec![5,8] }
+        fn list_nodes(&mut self) -> Result<Vec<u32>,i32> { Ok(vec![5,8]) }
         fn set_node(&mut self, id:u32, change:Change)->Result<(),i32> {
             self.last=Some((id,change)); Ok(())
         }
@@ -130,6 +133,21 @@ mod native_tests {
         let mut out=Vec::new();
         serve_one_native(&mut &b"nodes\n"[..],&mut out,&mut e,&mut mock).unwrap();
         assert_eq!(out,b"OK streams 5 8\n");
+    }
+
+    #[test] fn transient_native_failure_reports_error() {
+        struct Offline;
+        impl NodeController for Offline {
+            fn list_nodes(&mut self) -> Result<Vec<u32>,i32> { Err(21) }
+            fn set_node(&mut self, _id:u32, _change:Change)->Result<(),i32> { Err(21) }
+        }
+        let mut e=Engine::default();
+        let mut out=Vec::new();
+        serve_one_native(&mut &b"nodes\n"[..],&mut out,&mut e,&mut Offline).unwrap();
+        assert_eq!(out,b"ERR native-21\n");
+        out.clear();
+        serve_one_native(&mut &b"node 5 mute true\n"[..],&mut out,&mut e,&mut Offline).unwrap();
+        assert_eq!(out,b"ERR native-21\n");
     }
     #[test] fn invalid_native_does_not_mutate_model() {
         let mut e=Engine::default();
