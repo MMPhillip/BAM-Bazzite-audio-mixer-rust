@@ -1,6 +1,6 @@
 [package]
 name = "bam-core"
-version = "0.2.0-alpha.6"
+version = "0.2.0-alpha.7"
 edition = "2021"
 
 [lib]
@@ -13,9 +13,18 @@ native = ["dep:pipewire"]
 [dependencies]
 pipewire = { version = "0.8", optional = true }
 
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
 [[bin]]
 name = "bam-discover"
 path = "src/bin/discover.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-node-control"
+path = "src/bin/node_control.rs"
 required-features = ["native"]
 
 [[bin]]
