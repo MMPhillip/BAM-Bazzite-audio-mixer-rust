@@ -1,23 +1,31 @@
 //! Bounded IPC namespace for real pipewire-pulse sink-input control.
 #![cfg(feature = "pulse")]
-use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::SinkInput};
+use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::{SinkInput, VirtualBus}};
 use std::io::{self, BufRead, Write};
 
 #[derive(Clone,Debug,PartialEq)]
-pub enum PulseCommand { List, Read(u32), Gain(u32,f32), Mute(u32,bool) }
+pub enum PulseCommand { List, Busses, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
 pub trait PulseControl {
     fn list(&mut self)->Result<Vec<SinkInput>,i32>;
     fn read(&mut self,index:u32)->Result<SinkInput,i32>;
     fn gain(&mut self,index:u32,gain:f32)->Result<(),i32>;
     fn mute(&mut self,index:u32,mute:bool)->Result<(),i32>;
+    fn bus_index(&mut self,_bus:VirtualBus)->Result<u32,i32>{Err(23)}
+    fn route(&mut self,_index:u32,_bus:VirtualBus)->Result<u32,i32>{Err(23)}
 }
 pub fn parse_pulse(input:&str)->Option<PulseCommand> {
     let mut p=input.split_whitespace();
     if p.next()? != "pulse" {return None;}
     let op=p.next()?;
     if op=="list" && p.next().is_none(){return Some(PulseCommand::List);}
+    if op=="busses" && p.next().is_none(){return Some(PulseCommand::Busses);}
     let index=p.next()?.parse::<u32>().ok()?;
     match op {
+        "route"=>{
+            let bus=VirtualBus::parse(p.next()?)?;
+            if p.next().is_some(){return None;}
+            Some(PulseCommand::Route(index,bus))
+        },
         "read" if p.next().is_none()=>Some(PulseCommand::Read(index)),
         "gain"=>{
             let gain=p.next()?.parse::<f32>().ok()?;
@@ -45,6 +53,19 @@ pub fn serve_one_pulse<R:BufRead,W:Write,T:PulseControl>(
     };
     if let Some(cmd)=parse_pulse(command){
         return match cmd {
+            PulseCommand::Busses=>{
+                match pulse.bus_index(VirtualBus::Monitor) {
+                    Err(code)=>writeln!(out,"ERR pulse-{code}"),
+                    Ok(monitor)=>match pulse.bus_index(VirtualBus::Stream){
+                        Err(code)=>writeln!(out,"ERR pulse-{code}"),
+                        Ok(stream)=>writeln!(out,"OK busses monitor={monitor} stream={stream}"),
+                    }
+                }
+            },
+            PulseCommand::Route(index,bus)=>match pulse.route(index,bus){
+                Ok(sink)=>writeln!(out,"OK observed-route sink={sink}"),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
             PulseCommand::List=>match pulse.list(){
                 Ok(items)=>{
                     write!(out,"OK sink-inputs")?;
@@ -78,12 +99,19 @@ mod tests {
     use super::*;
     fn info()->SinkInput{SinkInput{index:11,channels:2,gain:0.4,mute:1}}
     #[derive(Default)]
-    struct Mock {gain:Option<f32>,mute:Option<bool>,fail:bool}
+    struct Mock {gain:Option<f32>,mute:Option<bool>,route:Option<(u32,VirtualBus)>,fail:bool}
     impl PulseControl for Mock {
         fn list(&mut self)->Result<Vec<SinkInput>,i32>{if self.fail{Err(21)}else{Ok(vec![info()])}}
         fn read(&mut self,_index:u32)->Result<SinkInput,i32>{if self.fail{Err(21)}else{Ok(info())}}
         fn gain(&mut self,_index:u32,v:f32)->Result<(),i32>{self.gain=Some(v);if self.fail{Err(21)}else{Ok(())}}
         fn mute(&mut self,_index:u32,v:bool)->Result<(),i32>{self.mute=Some(v);if self.fail{Err(21)}else{Ok(())}}
+        fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{
+            if self.fail{Err(21)}else{Ok(if bus==VirtualBus::Monitor{7}else{8})}
+        }
+        fn route(&mut self,index:u32,bus:VirtualBus)->Result<u32,i32>{
+            self.route=Some((index,bus));
+            if self.fail{Err(21)}else{Ok(if bus==VirtualBus::Monitor{7}else{8})}
+        }
     }
     fn ask(m:&mut Mock,msg:&str)->String {
         let mut engine=Engine::default();
@@ -98,6 +126,10 @@ mod tests {
         assert!(parse_pulse("pulse mute 11 maybe").is_none());
         assert!(parse_pulse("pulse list trailing").is_none());
         assert_eq!(parse_pulse("pulse mute 11 true"),Some(PulseCommand::Mute(11,true)));
+        assert_eq!(parse_pulse("pulse route 11 monitor"),Some(PulseCommand::Route(11,VirtualBus::Monitor)));
+        assert!(parse_pulse("pulse route 11 hardware").is_none());
+        assert!(parse_pulse("pulse route 11 monitor extra").is_none());
+        assert_eq!(parse_pulse("pulse busses"),Some(PulseCommand::Busses));
     }
     #[test]fn real_namespaced_roundtrip(){
         let mut m=Mock::default();
@@ -108,12 +140,16 @@ mod tests {
         assert_eq!(m.gain,Some(0.5));
         assert_eq!(ask(&mut m,"pulse mute 11 false"),"OK observed-pulse\n");
         assert_eq!(m.mute,Some(false));
+        assert_eq!(ask(&mut m,"pulse busses"),"OK busses monitor=7 stream=8\n");
+        assert_eq!(ask(&mut m,"pulse route 11 stream"),"OK observed-route sink=8\n");
+        assert_eq!(m.route,Some((11,VirtualBus::Stream)));
     }
     #[test]fn failure_is_not_success(){
         let mut m=Mock{fail:true,..Default::default()};
         assert_eq!(ask(&mut m,"pulse gain 11 0.1"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse list"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse read 11"),"ERR pulse-21\n");
+        assert_eq!(ask(&mut m,"pulse route 11 monitor"),"ERR pulse-21\n");
     }
     #[test]fn unknown_request_does_not_execute(){
         let mut m=Mock::default();
