@@ -12,6 +12,8 @@ use std::{
 use bam_core::{engine::Engine, ipc};
 #[cfg(feature="native")]
 use bam_core::native::ResilientNative;
+#[cfg(feature="pulse")]
+use bam_core::{pulse::ResilientPulse,pulse_ipc};
 
 struct SocketGuard { path: PathBuf, inode: u64 }
 impl Drop for SocketGuard {
@@ -48,20 +50,30 @@ fn bind_socket(path: &Path) -> io::Result<(UnixListener, SocketGuard)> {
 }
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a!="--native") {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput,"Only --native is supported"));
+    if args.len()>1 || args.iter().any(|a| a!="--native" && a!="--pulse") {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput,
+                                  "Use --native OR --pulse, not both"));
     }
-    let native_mode = args.iter().any(|a|a=="--native");
+    let native_mode = args.first().is_some_and(|a|a=="--native");
+    let pulse_mode = args.first().is_some_and(|a|a=="--pulse");
     #[cfg(not(feature="native"))]
     if native_mode {
         return Err(io::Error::new(io::ErrorKind::Unsupported,"Rebuild with --features native"));
     }
     #[cfg(feature="native")]
     let mut native = if native_mode { Some(ResilientNative::new()) } else { None };
+    #[cfg(not(feature="pulse"))]
+    if pulse_mode {
+        return Err(io::Error::new(io::ErrorKind::Unsupported,"Rebuild with --features pulse"));
+    }
+    #[cfg(feature="pulse")]
+    let mut pulse = if pulse_mode { Some(ResilientPulse::new()) } else { None };
 
     let runtime=std::env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"XDG_RUNTIME_DIR missing"))?;
-    let folder = if native_mode { "bam-rust-native-alpha" } else { "bam-rust-alpha" };
+    let folder = if native_mode { "bam-rust-native-alpha" }
+        else if pulse_mode { "bam-rust-pulse-alpha" }
+        else { "bam-rust-alpha" };
     let dir=PathBuf::from(runtime).join(folder);
     std::fs::DirBuilder::new().mode(0o700).create(&dir)
         .or_else(|e| if e.kind()==io::ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })?;
@@ -78,6 +90,10 @@ fn main() -> io::Result<()> {
         #[cfg(feature="native")]
         if let Some(client)=native.as_mut() {
             client.maintain(); // heartbeat + bounded reconnect while IPC is idle
+        }
+        #[cfg(feature="pulse")]
+        if let Some(client)=pulse.as_mut() {
+            client.maintain();
         }
         let mut fd=libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         let ready=unsafe { libc::poll(&mut fd,1,200) };
@@ -100,6 +116,13 @@ fn main() -> io::Result<()> {
         if let Some(client)=native.as_mut() {
             if let Err(e)=ipc::serve_one_native(&mut reader,&mut stream,&mut engine,client) {
                 eprintln!("Native IPC: {e}");
+            }
+            continue;
+        }
+        #[cfg(feature="pulse")]
+        if let Some(client)=pulse.as_mut() {
+            if let Err(e)=pulse_ipc::serve_one_pulse(&mut reader,&mut stream,&mut engine,client) {
+                eprintln!("Pulse IPC: {e}");
             }
             continue;
         }

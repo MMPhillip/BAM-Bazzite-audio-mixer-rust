@@ -57,3 +57,6 @@ pub mod recovery;
 
 #[cfg(feature="pulse")]
 pub mod pulse;
+
+#[cfg(feature="pulse")]
+pub mod pulse_ipc;

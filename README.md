@@ -2,7 +2,7 @@
 
 Early development workspace for a native Linux audio mixer.
 
-> **Development status: alpha.14.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
+> **Development status: alpha.15.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
 
 ## CI and building
 
@@ -43,7 +43,7 @@ cargo run --features native --bin bam-node-control -- mute 42 true --apply
 By default, `bam-daemon` is still **model-only**. Native mode is an isolated explicit opt-in; it does not change hardware devices.
 
 
-## Persistent experimental daemon (alpha.14)
+## Persistent experimental daemon (alpha.15)
 
 The default `bam-daemon` is unchanged and **model-only**. With the `native` build feature, there is an additional, explicitly opt-in mode:
 
@@ -64,7 +64,7 @@ Recovery: the daemon polls native events while idle, performs bounded periodic h
 
 Caveats: SPA Props readback is implemented but not yet validated against real PipeWire/WirePlumber streams; no full Dual Mix, and native commands may block briefly while the server connection is retried. This is an experimental integration point, not a usable mixer. Avoid applying commands to production streams.
 
-## Isolated PipeWire integration test (alpha.14)
+## Isolated PipeWire integration test (alpha.15)
 
 GitHub Actions now launches its **own** temporary PipeWire server and starts BAM's native daemon in a private runtime directory. It verifies connection, explicit failure when the server stops, automatic reconnection after restart, and repeated socket requests. This test does **not** touch host sound devices and never sends audio writes. It validates real PipeWire connections and recovery. A **synthetic playback stream** is created inside the isolated server, discovered by the native registry, and queried for real SPA Props. Experimental volume writes are attempted only on that synthetic stream, never on physical audio devices. The check reports whether the readback confirms the requested volume, but does not consider unsupported SPA Props a success. This does not yet validate Stream/Monitor routing or OBS.
 
@@ -75,7 +75,7 @@ cc -std=gnu11 -Wall -Wextra tests/synthetic_stream.c -o /tmp/bam-ci-stream $(pkg
 python3 tests/pipewire_lifecycle.py target/release/bam-daemon /tmp/bam-ci-stream
 ```
 
-## Experimental native pipewire-pulse stream control (alpha.14)
+## Experimental native pipewire-pulse stream control (alpha.15)
 
 `bam-pulse-control` uses **libpulse directly** (not `pactl` or another subprocess) to enumerate and control PulseAudio-compatible playback sink-inputs exposed by `pipewire-pulse`. Indices are **Pulse sink-input IDs**, not PipeWire node IDs. Supports read, volume, mute, and explicit `--apply` writes. A write only reports success after an independent Pulse server readback matches the request.
 
@@ -87,7 +87,13 @@ Dry-run: `bam-pulse-control gain <pulse-index> 0.5`.
 
 Explicit experimental write: `bam-pulse-control gain <pulse-index> 0.5 --apply`.
 
-This is a separate, opt-in binary until its runtime integration has been tested. The default daemon and Python BAM are unchanged. The GitHub workflow now also runs a headless `pipewire-pulse` instance with a private null sink and a synthetic PulseAudio playback client. The test must confirm actual server readback of both volume and mute. All writes are confined to that temporary isolated server; the host's audio hardware remains untouched.
+The optional Pulse backend is also available through the persistent daemon when built with `--features pulse`:
+
+```sh
+cargo run --features pulse --bin bam-daemon -- --pulse
+```
+
+It creates a separate socket at `$XDG_RUNTIME_DIR/bam-rust-pulse-alpha/control.sock`. It supports `pulse list`, `pulse read <index>`, `pulse gain <index> <0..1>`, and `pulse mute <index> true|false`. Native writes return `OK observed-pulse` only after server readback matches. The connection is cached, reconnects with bounded backoff, and never automatically replays a possibly applied write. The default daemon and Python BAM are unchanged. The GitHub workflow now also runs a headless `pipewire-pulse` instance with a private null sink and a synthetic PulseAudio playback client. The test must confirm actual server readback of both volume and mute. All writes are confined to that temporary isolated server; the host's audio hardware remains untouched.
 
 ## Roadmap
 

@@ -1,6 +1,7 @@
 //! Native libpulse control for PipeWire's PulseAudio compatibility server.
 //! No subprocesses. This backend operates on sink-input indices, not PipeWire node IDs.
-use std::{ffi::c_void,marker::PhantomData,ptr::NonNull,rc::Rc};
+use std::{ffi::c_void,marker::PhantomData,ptr::NonNull,rc::Rc,time::Instant};
+use crate::{recovery::RetrySchedule,pulse_ipc::PulseControl};
 #[repr(C)]
 #[derive(Clone,Copy,Debug,Default)]
 pub struct SinkInput {
@@ -53,6 +54,85 @@ impl PulseSession {
     }
 }
 impl Drop for PulseSession {fn drop(&mut self){unsafe{bam_pa_close(self.ptr.as_ptr())}}}
+impl PulseControl for PulseSession {
+    fn list(&mut self)->Result<Vec<SinkInput>,i32> {PulseSession::list(self)}
+    fn read(&mut self,id:u32)->Result<SinkInput,i32> {PulseSession::read(self,id)}
+    fn gain(&mut self,id:u32,value:f32)->Result<(),i32> {self.set_gain(id,value)}
+    fn mute(&mut self,id:u32,value:bool)->Result<(),i32> {self.set_mute(id,value)}
+}
+/// Single-threaded persistent libpulse connection with bounded retries.
+/// Never replays a failed write; success requires readback inside libpulse.
+pub struct ResilientPulse {
+    session:Option<PulseSession>,
+    retry:RetrySchedule,
+    since:Instant,
+    next_heartbeat:u64,
+}
+impl Default for ResilientPulse{fn default()->Self{Self::new()}}
+impl ResilientPulse{
+    pub fn new()->Self{
+        Self{session:None,retry:RetrySchedule::default(),since:Instant::now(),next_heartbeat:0}
+    }
+    fn millis(&self)->u64{
+        self.since.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
+    fn fault(&mut self){
+        self.session=None;
+        self.retry.failed(self.millis());
+    }
+    fn fatal(code:i32)->bool{matches!(code,1|5|8|9|21)}
+    fn track_error(&mut self,error:i32){if Self::fatal(error){self.fault();}}
+    pub fn maintain(&mut self){
+        let now=self.millis();
+        if let Some(session)=self.session.as_mut(){
+            if now>=self.next_heartbeat{
+                if session.list().is_err(){self.fault();return;}
+                self.next_heartbeat=now.saturating_add(5000);
+            }
+            return;
+        }
+        if !self.retry.ready(now){return;}
+        match PulseSession::connect(){
+            Ok(p)=>{
+                self.session=Some(p);
+                self.retry.recovered();
+                self.next_heartbeat=self.millis().saturating_add(5000);
+            },
+            Err(_)=>self.retry.failed(self.millis()),
+        }
+    }
+}
+impl PulseControl for ResilientPulse {
+    fn list(&mut self)->Result<Vec<SinkInput>,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.list();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn read(&mut self,id:u32)->Result<SinkInput,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.read(id);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn gain(&mut self,id:u32,v:f32)->Result<(),i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.set_gain(id,v);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn mute(&mut self,id:u32,v:bool)->Result<(),i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.set_mute(id,v);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
