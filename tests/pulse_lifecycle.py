@@ -69,17 +69,20 @@ def main(binary, generator, daemon_binary):
         pwlog=open(pathlib.Path(root)/"pipewire.log","ab",buffering=0)
         pulselog=open(pathlib.Path(root)/"pipewire-pulse.log","ab",buffering=0)
         streamlog=open(pathlib.Path(root)/"stream.log","ab",buffering=0)
+        wplog=open(pathlib.Path(root)/"wireplumber.log","ab",buffering=0)
         daemonlog=open(pathlib.Path(root)/"daemon.log","ab",buffering=0)
         daemon_socket=runtime/"bam-rust-pulse-alpha"/"control.sock"
         pw=None
         pulse=None
         stream=None
         daemon=None
+        wp=None
         try:
             pw=subprocess.Popen(["pipewire"],env=env,stdout=pwlog,stderr=subprocess.STDOUT)
+            wp=subprocess.Popen(["wireplumber"],env=env,stdout=wplog,stderr=subprocess.STDOUT)
             pulse=subprocess.Popen(["pipewire-pulse"],env=env,stdout=pulselog,stderr=subprocess.STDOUT)
             def connected():
-                if pw.poll() is not None or pulse.poll() is not None:
+                if pw.poll() is not None or pulse.poll() is not None or wp.poll() is not None:
                     raise AssertionError("PipeWire or pipewire-pulse unexpectedly exited")
                 r=command([binary,"list"],env)
                 return r if r.returncode==0 and r.stdout.startswith("OK sink-inputs") else None
@@ -230,7 +233,7 @@ def main(binary, generator, daemon_binary):
             print("PASS: actual mute works after full Pulse server restart")
 
         except Exception:
-            for name in ("pipewire.log","pipewire-pulse.log","stream.log","daemon.log"):
+            for name in ("pipewire.log","pipewire-pulse.log","wireplumber.log","stream.log","daemon.log"):
                 logpath=pathlib.Path(root)/name
                 print(f"=== {name} ===",file=sys.stderr)
                 print(logpath.read_text(errors="replace")[-6000:],file=sys.stderr)
@@ -239,10 +242,12 @@ def main(binary, generator, daemon_binary):
             stop(stream)
             stop(daemon)
             stop(pulse)
+            stop(wp)
             stop(pw)
             pwlog.close()
             pulselog.close()
             streamlog.close()
+            wplog.close()
             daemonlog.close()
 
 

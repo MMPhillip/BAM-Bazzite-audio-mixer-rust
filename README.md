@@ -99,7 +99,7 @@ It creates a separate socket at `$XDG_RUNTIME_DIR/bam-rust-pulse-alpha/control.s
 
 The optional `--pulse` daemon now accepts `pulse busses` to locate named virtual sinks `bam_monitor` and `bam_stream`, and `pulse route <sink-input-id> monitor|stream` to route a running application stream. The operation is restricted to those names, not physical output devices, and success is reported only after independent server-side route readback (`OK observed-route sink=<index>`).
 
-In GitHub CI, the test provisions two temporary null sinks, routes a synthetic application stream into each, and verifies the actual destination with an independent PulseAudio query. No subprocess is involved in BAM's routing engine itself.
+In GitHub CI, the test runs an isolated WirePlumber session manager on a private D-Bus, provisions two temporary null sinks, routes a synthetic application stream into each, and verifies the actual destination with an independent PulseAudio query. No subprocess is involved in BAM's routing engine itself.
 
 This is **not yet simultaneous Dual Mix**. A Pulse sink-input routes to one sink at a time; parallel Monitor and Stream playback, permanent BAM-managed virtual outputs, and OBS integration remain to implement.
 
