@@ -1,6 +1,6 @@
 //! Persistent, single-threaded PipeWire session with bounded reconnection.
 //! Native calls are confined to the daemon's control thread (not RT audio).
-use crate::{device::Change, ipc::NodeController, recovery::RetrySchedule};
+use crate::{device::Change, ipc::{NodeController, ObservedProps}, recovery::RetrySchedule};
 use std::{ffi::c_void, marker::PhantomData, ptr::NonNull, rc::Rc, time::Instant};
 
 #[link(name = "bam_pw_control", kind = "static")]
@@ -15,6 +15,10 @@ extern "C" {
     ) -> i32;
     fn bam_pw_session_set(
         session: *mut c_void, node: u32, is_mute: i32, value: f32, timeout_ms: u32
+    ) -> i32;
+    fn bam_pw_session_read(
+        session: *mut c_void, node: u32, flags: *mut u32,
+        volume: *mut f32, mute: *mut i32, timeout_ms: u32
     ) -> i32;
 }
 pub struct NativeSession {
@@ -57,6 +61,20 @@ impl NodeController for NativeSession {
         };
         let code = unsafe { bam_pw_session_set(self.ptr.as_ptr(), id, is_mute, value, 600) };
         if code == 0 { Ok(()) } else { Err(code) }
+    }
+    fn read_node(&mut self, id: u32) -> Result<ObservedProps, i32> {
+        let mut flags = 0u32;
+        let mut volume = 0f32;
+        let mut mute = 0i32;
+        let status = unsafe {
+            bam_pw_session_read(self.ptr.as_ptr(), id, &mut flags,
+                                &mut volume, &mut mute, 400)
+        };
+        if status != 0 { return Err(status); }
+        Ok(ObservedProps {
+            volume: if flags & 1 != 0 {Some(volume)} else {None},
+            mute: if flags & 2 != 0 {Some(mute != 0)} else {None},
+        })
     }
 }
 impl Drop for NativeSession {
@@ -137,6 +155,13 @@ impl NodeController for ResilientNative {
         self.maintain();
         let Some(session) = self.session.as_mut() else { return Err(21); };
         let result = session.set_node(id, change);
+        if let Err(code) = result { self.check_error(code); }
+        result
+    }
+    fn read_node(&mut self, id: u32) -> Result<ObservedProps, i32> {
+        self.maintain();
+        let Some(session) = self.session.as_mut() else { return Err(21); };
+        let result = session.read_node(id);
         if let Err(code) = result { self.check_error(code); }
         result
     }
