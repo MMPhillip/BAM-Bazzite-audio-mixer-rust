@@ -29,5 +29,11 @@ jobs:
         run: cargo test --all-targets --features native
       - name: Build native release
         run: cargo build --release --features native
+      - name: Verify dry-run mode
+        run: |
+          ./target/release/bam-node-control gain 15 0.7
+          ./target/release/bam-node-control mute 15 true
+          if ./target/release/bam-node-control gain 15 NaN; then exit 1; fi
+          if ./target/release/bam-node-control mute 15 maybe; then exit 1; fi
       - name: Compile experimental SPA encoder
         run: cc -std=gnu11 -Wall -Wextra $(pkg-config --cflags libspa-0.2) -c native/props.c -o /tmp/bam-props.o
