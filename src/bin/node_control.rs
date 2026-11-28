@@ -8,6 +8,7 @@ fn usage() {
 }
 
 #[link(name = "bam_pw_control", kind = "static")]
+#[link(name = "pipewire-0.3")]
 extern "C" { fn bam_pw_set_stream_prop(node: u32, is_mute: i32, value: f32) -> i32; }
 
 fn main() -> ExitCode {
