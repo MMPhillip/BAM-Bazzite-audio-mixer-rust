@@ -65,6 +65,12 @@ static void bam_global(void *data, uint32_t id, uint32_t permissions,
                    strcmp(klass, "Stream/Input/Audio") != 0)) return;
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
         if (s->streams[i].alive && s->streams[i].id == id) return;
+        /* The server may reuse a registry id before the next explicit pump. */
+        if (!s->streams[i].alive && s->streams[i].id == id &&
+            s->streams[i].proxy) {
+            pw_proxy_destroy((struct pw_proxy *)s->streams[i].proxy);
+            s->streams[i].proxy = NULL;
+        }
     }
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
         if (!s->streams[i].alive && !s->streams[i].proxy) {
@@ -151,15 +157,50 @@ failed:
     bam_pw_session_close(s);
     return NULL;
 }
-static void pump(struct bam_pw_session *s) {
+static int pump(struct bam_pw_session *s) {
+    if (!s || s->failed) return 5;
     /* Pull pending add/remove notifications without waiting for I/O. */
-    for (int i = 0; i < 16; i++)
-        if (pw_loop_iterate(pw_main_loop_get_loop(s->loop), 0) <= 0) break;
+    for (int i = 0; i < 16; i++) {
+        int result = pw_loop_iterate(pw_main_loop_get_loop(s->loop), 0);
+        if (result < 0) {
+            s->failed = 1;
+            return 10;
+        }
+        if (result == 0) break;
+    }
     reap(s);
+    return s->failed ? 5 : 0;
+}
+
+int bam_pw_session_poll(struct bam_pw_session *s) {
+    return pump(s);
+}
+
+int bam_pw_session_snapshot(struct bam_pw_session *s, uint32_t *ids,
+                            size_t limit, size_t *count) {
+    if (!s || !count || (limit && !ids)) return 1;
+    int status = pump(s);
+    if (status) return status;
+    size_t total = 0;
+    for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
+        if (!s->streams[i].alive) continue;
+        if (total < limit) ids[total] = s->streams[i].id;
+        total++;
+    }
+    *count = total;
+    return 0;
+}
+
+int bam_pw_session_ping(struct bam_pw_session *s, unsigned timeout_ms) {
+    int status = pump(s);
+    if (status) return status;
+    status = wait_sync(s, timeout_ms);
+    if (status == 9 || status == 10 || status == 8) s->failed = 1;
+    return status;
 }
 size_t bam_pw_session_list(struct bam_pw_session *s, uint32_t *ids, size_t limit) {
     if (!s) return 0;
-    pump(s);
+    if (pump(s) != 0) return 0;
     size_t total = 0;
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
         if (!s->streams[i].alive) continue;
@@ -174,7 +215,8 @@ int bam_pw_session_set(struct bam_pw_session *s, uint32_t node,
     if ((!is_mute && (!isfinite(value) || value < 0.f || value > 1.f)) ||
         (is_mute && value != 0.f && value != 1.f)) return 2;
     if (s->failed) return 5;
-    pump(s);
+    int pump_status = pump(s);
+    if (pump_status) return pump_status;
     struct bam_entry *entry = NULL;
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
         if (s->streams[i].alive && s->streams[i].id == node) {
@@ -196,5 +238,7 @@ int bam_pw_session_set(struct bam_pw_session *s, uint32_t node,
     if (!pod || pw_node_set_param(entry->proxy, SPA_PARAM_Props, 0, pod) < 0)
         return 7;
     /* Sync signals protocol ordering; it is NOT an observed volume acknowledgement. */
-    return wait_sync(s, timeout_ms);
+    int status = wait_sync(s, timeout_ms);
+    if (status == 9 || status == 10 || status == 8) s->failed = 1;
+    return status;
 }
