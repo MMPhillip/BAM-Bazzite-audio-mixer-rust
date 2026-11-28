@@ -1,18 +1,54 @@
-//! Local BAM daemon. Default is model-only; --native opts into the
-//! persistent experimental PipeWire control path.
+//! Local BAM daemon. Model-only by default. --native enables isolated,
+//! experimental PipeWire stream control and automatic connection recovery.
 use std::{
     io::{self, BufReader},
-    os::unix::{net::UnixListener, fs::{DirBuilderExt, PermissionsExt}},
-    path::PathBuf,
+    os::{fd::AsRawFd, unix::{
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    }},
+    path::{Path, PathBuf},
     time::Duration,
 };
 use bam_core::{engine::Engine, ipc};
 #[cfg(feature="native")]
-use bam_core::native::NativeSession;
+use bam_core::native::ResilientNative;
 
+struct SocketGuard { path: PathBuf, inode: u64 }
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        if let Ok(meta) = std::fs::symlink_metadata(&self.path) {
+            if meta.file_type().is_socket() && meta.ino() == self.inode {
+                let _ = std::fs::remove_file(&self.path);
+            }
+        }
+    }
+}
+fn bind_socket(path: &Path) -> io::Result<(UnixListener, SocketGuard)> {
+    let listener = match UnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            let meta = std::fs::symlink_metadata(path)?;
+            if !meta.file_type().is_socket() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                                          "IPC path exists and is not a Unix socket"));
+            }
+            if UnixStream::connect(path).is_ok() {
+                return Err(io::Error::new(io::ErrorKind::AddrInUse,
+                                          "another BAM daemon is listening"));
+            }
+            // The 0700 directory is owned by the current user.
+            std::fs::remove_file(path)?;
+            UnixListener::bind(path)?
+        }
+        Err(error) => return Err(error),
+    };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let inode=std::fs::symlink_metadata(path)?.ino();
+    Ok((listener,SocketGuard{path:path.to_owned(),inode}))
+}
 fn main() -> io::Result<()> {
-    let args:Vec<_> = std::env::args().skip(1).collect();
-    if args.iter().any(|a|a!="--native") {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a!="--native") {
         return Err(io::Error::new(io::ErrorKind::InvalidInput,"Only --native is supported"));
     }
     let native_mode = args.iter().any(|a|a=="--native");
@@ -21,31 +57,47 @@ fn main() -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::Unsupported,"Rebuild with --features native"));
     }
     #[cfg(feature="native")]
-    let mut native = if native_mode {
-        Some(NativeSession::connect().map_err(io::Error::other)?)
-    } else { None };
+    let mut native = if native_mode { Some(ResilientNative::new()) } else { None };
+
     let runtime=std::env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"XDG_RUNTIME_DIR missing"))?;
     let folder = if native_mode { "bam-rust-native-alpha" } else { "bam-rust-alpha" };
-    let dir = PathBuf::from(runtime).join(folder);
+    let dir=PathBuf::from(runtime).join(folder);
     std::fs::DirBuilder::new().mode(0o700).create(&dir)
-        .or_else(|e| if e.kind()==io::ErrorKind::AlreadyExists {Ok(())}else{Err(e)})?;
+        .or_else(|e| if e.kind()==io::ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })?;
     let meta=std::fs::symlink_metadata(&dir)?;
-    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied,"unsafe runtime directory"));
+    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 ||
+        meta.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied,
+                                  "IPC runtime directory is unsafe"));
     }
     let path=dir.join("control.sock");
-    let listener=UnixListener::bind(&path)?;
-    std::fs::set_permissions(&path,std::fs::Permissions::from_mode(0o600))?;
+    let (listener,_guard)=bind_socket(&path)?;
     let mut engine=Engine::default();
-    for incoming in listener.incoming() {
-        let mut stream=incoming?;
+    loop {
+        #[cfg(feature="native")]
+        if let Some(client)=native.as_mut() {
+            client.maintain(); // heartbeat + bounded reconnect while IPC is idle
+        }
+        let mut fd=libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let ready=unsafe { libc::poll(&mut fd,1,200) };
+        if ready<0 {
+            let error=io::Error::last_os_error();
+            if error.kind()==io::ErrorKind::Interrupted { continue; }
+            return Err(error);
+        }
+        if ready==0 { continue; }
+        if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return Err(io::Error::other("IPC listener poll error"));
+        }
+        if fd.revents & libc::POLLIN == 0 { continue; }
+        let (mut stream,_address)=listener.accept()?;
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;
         stream.set_write_timeout(Some(Duration::from_millis(1000)))?;
         let reader=stream.try_clone()?;
         let mut reader=BufReader::new(reader);
         #[cfg(feature="native")]
-        if let Some(ref mut client)=native {
+        if let Some(client)=native.as_mut() {
             if let Err(e)=ipc::serve_one_native(&mut reader,&mut stream,&mut engine,client) {
                 eprintln!("Native IPC: {e}");
             }
@@ -55,5 +107,4 @@ fn main() -> io::Result<()> {
             eprintln!("IPC: {e}");
         }
     }
-    Ok(())
 }
