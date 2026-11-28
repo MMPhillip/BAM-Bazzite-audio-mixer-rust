@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
+#include <stdio.h>
+#define BAM_BUS_NAME_SIZE 96
 
 #define BAM_PA_MAX 256
 #define BAM_PA_TIMEOUT_MS 1000
@@ -25,6 +27,8 @@ struct bam_pa_session {
     uint32_t owned_monitor;
     uint32_t owned_stream;
     uint32_t owned_bridge;
+    char monitor_name[BAM_BUS_NAME_SIZE];
+    char stream_name[BAM_BUS_NAME_SIZE];
 };
 struct bam_pa_query {
     struct bam_pa_info *items;
@@ -103,6 +107,17 @@ struct bam_pa_session *bam_pa_open(unsigned timeout_ms) {
     s->owned_monitor=PA_INVALID_INDEX;
     s->owned_stream=PA_INVALID_INDEX;
     s->owned_bridge=PA_INVALID_INDEX;
+    /* A new unpredictable-in-practice name per daemon session avoids stealing
+     * old BAM/Python sinks or claiming abandoned modules after a crash. */
+    struct timespec stamp={0};
+    if (clock_gettime(CLOCK_MONOTONIC,&stamp)!=0) goto fail;
+    unsigned long long unique=(unsigned long long)stamp.tv_sec*1000000000ULL+(unsigned long long)stamp.tv_nsec;
+    int n=snprintf(s->monitor_name,sizeof(s->monitor_name),
+                   "bam_rust_%ld_%llu_monitor",(long)getpid(),unique);
+    if (n<0 || (size_t)n>=sizeof(s->monitor_name)) goto fail;
+    n=snprintf(s->stream_name,sizeof(s->stream_name),
+               "bam_rust_%ld_%llu_stream",(long)getpid(),unique);
+    if (n<0 || (size_t)n>=sizeof(s->stream_name)) goto fail;
     s->loop = pa_mainloop_new();
     if (!s->loop) goto fail;
     s->context = pa_context_new(pa_mainloop_get_api(s->loop), "BAM native stream controller");
@@ -212,12 +227,13 @@ static void bam_stream_sink_cb(pa_context *c, const pa_sink_input_info *info,
     q->sink=info->sink;
     q->found=1;
 }
-static const char *bam_bus_name(unsigned bus) {
-    return bus==0 ? "bam_monitor" : bus==1 ? "bam_stream" : NULL;
+static const char *bam_bus_name(const struct bam_pa_session *s,unsigned bus) {
+    if (!s) return NULL;
+    return bus==0 ? s->monitor_name : bus==1 ? s->stream_name : NULL;
 }
 int bam_pa_bus_index(struct bam_pa_session *s, unsigned bus,
                      uint32_t *index, unsigned timeout_ms) {
-    const char *name=bam_bus_name(bus);
+    const char *name=bam_bus_name(s,bus);
     if (!s || !index || !name) return 2;
     if (bam_pa_poll(s)) return 5;
     struct bam_sink_lookup q={0};
@@ -231,7 +247,7 @@ int bam_pa_bus_index(struct bam_pa_session *s, unsigned bus,
 }
 int bam_pa_route(struct bam_pa_session *s, uint32_t input, unsigned bus,
                  uint32_t *observed_sink, unsigned timeout_ms) {
-    if (!s || !observed_sink || !bam_bus_name(bus)) return 2;
+    if (!s || !observed_sink || !bam_bus_name(s,bus)) return 2;
     /* Confirm that both the stream and the target bus currently exist. */
     struct bam_pa_info before={0};
     int code=bam_pa_read(s,input,&before,timeout_ms);
@@ -271,6 +287,8 @@ struct bam_pa_dual_info {
     uint32_t monitor_sink;
     uint32_t stream_sink;
     uint32_t bridge_module;
+    char monitor_name[BAM_BUS_NAME_SIZE];
+    char stream_name[BAM_BUS_NAME_SIZE];
 };
 struct bam_module_load {
     uint32_t id;
@@ -353,6 +371,8 @@ int bam_pa_dual_status(struct bam_pa_session *s,
     if (code) return code;
     if (out->monitor_sink==out->stream_sink) return 15;
     out->bridge_module=s->owned_bridge;
+    snprintf(out->monitor_name,sizeof(out->monitor_name),"%s",s->monitor_name);
+    snprintf(out->stream_name,sizeof(out->stream_name),"%s",s->stream_name);
     return 0;
 }
 int bam_pa_dual_stop(struct bam_pa_session *s,unsigned timeout_ms) {
@@ -383,19 +403,29 @@ int bam_pa_dual_start(struct bam_pa_session *s,
     code=bam_pa_bus_index(s,1,&existing,timeout_ms);
     if (code==0) return 17;
     if (code!=4) return code;
+    char monitor_args[160],stream_args[160],bridge_args[360];
+    int length=snprintf(monitor_args,sizeof(monitor_args),
+                        "sink_name=%s",s->monitor_name);
+    if (length<0 || (size_t)length>=sizeof(monitor_args)) return 2;
+    length=snprintf(stream_args,sizeof(stream_args),
+                    "sink_name=%s",s->stream_name);
+    if (length<0 || (size_t)length>=sizeof(stream_args)) return 2;
+    length=snprintf(bridge_args,sizeof(bridge_args),
+                    "source=%s.monitor sink=%s latency_msec=40",
+                    s->monitor_name,s->stream_name);
+    if (length<0 || (size_t)length>=sizeof(bridge_args)) return 2;
     code=bam_module_load_named(s,"module-null-sink",
-               "sink_name=bam_monitor",&s->owned_monitor,timeout_ms);
+               monitor_args,&s->owned_monitor,timeout_ms);
     if (code) goto rollback;
     code=bam_wait_for_bus(s,0,&existing,timeout_ms);
     if (code) goto rollback;
     code=bam_module_load_named(s,"module-null-sink",
-               "sink_name=bam_stream",&s->owned_stream,timeout_ms);
+               stream_args,&s->owned_stream,timeout_ms);
     if (code) goto rollback;
     code=bam_wait_for_bus(s,1,&existing,timeout_ms);
     if (code) goto rollback;
     code=bam_module_load_named(s,"module-loopback",
-               "source=bam_monitor.monitor sink=bam_stream latency_msec=40",
-               &s->owned_bridge,timeout_ms);
+               bridge_args,&s->owned_bridge,timeout_ms);
     if (code) goto rollback;
     code=bam_pa_dual_status(s,out,timeout_ms);
     if (!code) return 0;
