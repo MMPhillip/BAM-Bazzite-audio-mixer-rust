@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Headless verification of native libpulse control via a private pipewire-pulse.
+This never connects to the host's real audio server or physical devices.
+"""
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def stop(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
+def command(args, env):
+    return subprocess.run(args, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, timeout=3)
+
+
+def until(action, timeout=20):
+    until_time = time.monotonic()+timeout
+    result = None
+    while time.monotonic()<until_time:
+        try:
+            result=action()
+            if result is not None:
+                return result
+        except (OSError,subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.2)
+    raise AssertionError(f"Condition not met after {timeout}s; last reply={result!r}")
+
+
+def main(binary, generator):
+    with tempfile.TemporaryDirectory(prefix="bam-pulse-integration-") as root:
+        runtime=pathlib.Path(root)/"runtime"
+        runtime.mkdir(mode=0o700)
+        env=os.environ.copy()
+        env.update({
+            "XDG_RUNTIME_DIR":str(runtime),
+            "PIPEWIRE_RUNTIME_DIR":str(runtime),
+            "PIPEWIRE_REMOTE":"pipewire-0",
+            "PULSE_SERVER":f"unix:{runtime}/pulse/native",
+            "DISABLE_RTKIT":"1",
+        })
+        pwlog=open(pathlib.Path(root)/"pipewire.log","ab",buffering=0)
+        pulselog=open(pathlib.Path(root)/"pipewire-pulse.log","ab",buffering=0)
+        streamlog=open(pathlib.Path(root)/"stream.log","ab",buffering=0)
+        pw=None
+        pulse=None
+        stream=None
+        try:
+            pw=subprocess.Popen(["pipewire"],env=env,stdout=pwlog,stderr=subprocess.STDOUT)
+            pulse=subprocess.Popen(["pipewire-pulse"],env=env,stdout=pulselog,stderr=subprocess.STDOUT)
+            def connected():
+                if pw.poll() is not None or pulse.poll() is not None:
+                    raise AssertionError("PipeWire or pipewire-pulse unexpectedly exited")
+                r=command([binary,"list"],env)
+                return r if r.returncode==0 and r.stdout.startswith("OK sink-inputs") else None
+            until(connected)
+            print("PASS: libpulse connects to isolated pipewire-pulse without a subprocess in BAM")
+
+            loaded=command(["pactl","load-module","module-null-sink",
+                            "sink_name=bam_ci_sink"],env)
+            if loaded.returncode!=0:
+                raise AssertionError(f"null-sink module failed: {loaded.stdout} {loaded.stderr}")
+            stream=subprocess.Popen([generator],env=env,stdout=streamlog,stderr=subprocess.STDOUT)
+            def live_input():
+                if stream.poll() is not None:
+                    raise AssertionError(f"synthetic Pulse playback exited: {stream.returncode}")
+                r=command([binary,"list"],env)
+                if r.returncode!=0:return None
+                lines=r.stdout.strip().splitlines()
+                if len(lines)<2:return None
+                row=lines[1].split()
+                return int(row[0]) if len(row)==4 else None
+            index=until(live_input,timeout=20)
+            print(f"PASS: native libpulse enumerates live sink-input {index}")
+
+            first=command([binary,"read",str(index)],env)
+            if first.returncode!=0 or "OK observed-pulse" not in first.stdout:
+                raise AssertionError(f"initial readback failed: {first.stderr}")
+            mute=command([binary,"mute",str(index),"true","--apply"],env)
+            if mute.returncode!=0 or "OK observed-pulse" not in mute.stdout:
+                raise AssertionError(f"native mute not confirmed: {mute.stderr}")
+            read_mute=command([binary,"read",str(index)],env)
+            if "mute=true" not in read_mute.stdout:
+                raise AssertionError(f"mute readback incorrect: {read_mute.stdout}")
+            print("PASS: native mute is confirmed by independent server readback")
+
+            gain=command([binary,"gain",str(index),"0.4","--apply"],env)
+            if gain.returncode!=0 or "OK observed-pulse" not in gain.stdout:
+                raise AssertionError(f"native volume not confirmed: {gain.stderr}")
+            after=command([binary,"read",str(index)],env)
+            if after.returncode!=0 or "volume=" not in after.stdout:
+                raise AssertionError(f"volume readback unavailable: {after.stdout} {after.stderr}")
+            value=float(after.stdout.split("volume=",1)[1].split()[0])
+            if abs(value-0.4)>0.015:
+                raise AssertionError(f"wrong volume readback: {value}")
+            print(f"PASS: native volume is confirmed by independent server readback ({value:.3f})")
+
+        except Exception:
+            for name in ("pipewire.log","pipewire-pulse.log","stream.log"):
+                logpath=pathlib.Path(root)/name
+                print(f"=== {name} ===",file=sys.stderr)
+                print(logpath.read_text(errors="replace")[-6000:],file=sys.stderr)
+            raise
+        finally:
+            stop(stream)
+            stop(pulse)
+            stop(pw)
+            pwlog.close()
+            pulselog.close()
+            streamlog.close()
+
+
+if __name__=="__main__":
+    if len(sys.argv)!=3:
+        raise SystemExit("usage: pulse_lifecycle.py /path/to/bam-pulse-control /path/to/bam-pulse-ci-stream")
+    main(str(pathlib.Path(sys.argv[1]).resolve()),str(pathlib.Path(sys.argv[2]).resolve()))

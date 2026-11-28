@@ -55,6 +55,10 @@ jobs:
         run: cc -std=gnu11 -Wall -Wextra -Werror tests/synthetic_stream.c -o /tmp/bam-ci-stream $(pkg-config --cflags --libs libpipewire-0.3)
       - name: Verify real isolated PipeWire stream, readback and reconnect
         run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon /tmp/bam-ci-stream
+      - name: Build isolated PulseAudio-compatible silent source
+        run: cc -std=gnu11 -Wall -Wextra -Werror tests/pulse_silent_stream.c -o /tmp/bam-pulse-ci-stream $(pkg-config --cflags --libs libpulse-simple)
+      - name: Verify live pipewire-pulse sink-input volume and mute
+        run: python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
         with:
