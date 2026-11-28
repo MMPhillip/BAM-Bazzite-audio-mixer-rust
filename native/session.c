@@ -13,12 +13,17 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include "observe.h"
 
 #define BAM_MAX_STREAMS 512
 #define BAM_DEFAULT_TIMEOUT_MS 1500
 struct bam_entry {
     uint32_t id;
     struct pw_node *proxy;
+    struct spa_hook listener;
+    struct bam_observation observed;
+    int enum_seq;
+    int listener_added;
     int alive;
 };
 struct bam_pw_session {
@@ -33,6 +38,7 @@ struct bam_pw_session {
     int waiting;
     int failed;
     int entered;
+    int enum_sequence;
 };
 
 static uint64_t monotonic_ms(void) {
@@ -54,6 +60,48 @@ static void bam_error(void *data, uint32_t id, int seq, int res, const char *mes
 static const struct pw_core_events core_events = {
     PW_VERSION_CORE_EVENTS, .done = bam_done, .error = bam_error,
 };
+
+/* The parameter callback only accepts replies to the current enumeration.
+ * Older broadcasts can never masquerade as a readback of the new request. */
+static void bam_node_param(void *data, int seq, uint32_t id, uint32_t index,
+                           uint32_t next, const struct spa_pod *param) {
+    struct bam_entry *entry = data;
+    (void)index; (void)next;
+    if (entry->alive && id == SPA_PARAM_Props &&
+        seq == entry->enum_seq)
+        bam_decode_props(param, &entry->observed);
+}
+static const struct pw_node_events node_events = {
+    PW_VERSION_NODE_EVENTS, .param = bam_node_param,
+};
+static void bam_release_proxy(struct bam_entry *entry) {
+    if (entry->listener_added) {
+        spa_hook_remove(&entry->listener);
+        entry->listener_added = 0;
+    }
+    if (entry->proxy) {
+        pw_proxy_destroy((struct pw_proxy *)entry->proxy);
+        entry->proxy = NULL;
+    }
+    entry->enum_seq = 0;
+    entry->observed = (struct bam_observation){0};
+}
+static int bam_ensure_proxy(struct bam_pw_session *s, struct bam_entry *entry) {
+    if (!entry->proxy) {
+        entry->proxy = pw_registry_bind(s->registry, entry->id,
+                                        PW_TYPE_INTERFACE_Node,
+                                        PW_VERSION_NODE, 0);
+        if (!entry->proxy) return 6;
+    }
+    if (!entry->listener_added) {
+        if (pw_node_add_listener(entry->proxy, &entry->listener,
+                                 &node_events, entry) < 0)
+            return 7;
+        entry->listener_added = 1;
+    }
+    return 0;
+}
+
 static void bam_global(void *data, uint32_t id, uint32_t permissions,
                        const char *type, uint32_t version,
                        const struct spa_dict *props) {
@@ -68,8 +116,7 @@ static void bam_global(void *data, uint32_t id, uint32_t permissions,
         /* The server may reuse a registry id before the next explicit pump. */
         if (!s->streams[i].alive && s->streams[i].id == id &&
             s->streams[i].proxy) {
-            pw_proxy_destroy((struct pw_proxy *)s->streams[i].proxy);
-            s->streams[i].proxy = NULL;
+            bam_release_proxy(&s->streams[i]);
         }
     }
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
@@ -92,8 +139,7 @@ static const struct pw_registry_events registry_events = {
 static void reap(struct bam_pw_session *s) {
     for (unsigned i = 0; i < BAM_MAX_STREAMS; i++)
         if (!s->streams[i].alive && s->streams[i].proxy) {
-            pw_proxy_destroy((struct pw_proxy *)s->streams[i].proxy);
-            s->streams[i].proxy = NULL;
+            bam_release_proxy(&s->streams[i]);
         }
 }
 static int wait_sync(struct bam_pw_session *s, unsigned timeout_ms) {
@@ -116,10 +162,8 @@ static int wait_sync(struct bam_pw_session *s, unsigned timeout_ms) {
 }
 void bam_pw_session_close(struct bam_pw_session *s) {
     if (!s) return;
-    for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
-        if (s->streams[i].proxy)
-            pw_proxy_destroy((struct pw_proxy *)s->streams[i].proxy);
-    }
+    for (unsigned i = 0; i < BAM_MAX_STREAMS; i++)
+        bam_release_proxy(&s->streams[i]);
     if (s->registry) {
         spa_hook_remove(&s->registry_listener);
         pw_proxy_destroy((struct pw_proxy *)s->registry);
@@ -224,10 +268,8 @@ int bam_pw_session_set(struct bam_pw_session *s, uint32_t node,
         }
     }
     if (!entry) return 4;
-    if (!entry->proxy) {
-        entry->proxy = pw_registry_bind(s->registry, node, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0);
-        if (!entry->proxy) return 6;
-    }
+    int proxy_status = bam_ensure_proxy(s, entry);
+    if (proxy_status) return proxy_status;
     union { uint64_t align; uint8_t bytes[256]; } storage = {0};
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(storage.bytes, sizeof(storage.bytes));
     struct spa_pod *pod = is_mute
@@ -241,4 +283,42 @@ int bam_pw_session_set(struct bam_pw_session *s, uint32_t node,
     int status = wait_sync(s, timeout_ms);
     if (status == 9 || status == 10 || status == 8) s->failed = 1;
     return status;
+}
+
+
+/* Readback is queried independently of set_param and never assumes that
+ * submitting a request means that WirePlumber applied it. Status 15 means
+ * that a readable SPA Props volume/mute field was not exposed by this node. */
+int bam_pw_session_read(struct bam_pw_session *s, uint32_t node,
+                        uint32_t *flags, float *volume, int *mute,
+                        unsigned timeout_ms) {
+    if (!s || !flags || !volume || !mute) return 1;
+    *flags = 0; *volume = 0.f; *mute = 0;
+    int status = pump(s);
+    if (status) return status;
+    struct bam_entry *entry = NULL;
+    for (unsigned i = 0; i < BAM_MAX_STREAMS; i++) {
+        if (s->streams[i].alive && s->streams[i].id == node) {
+            entry = &s->streams[i];
+            break;
+        }
+    }
+    if (!entry) return 4;
+    status = bam_ensure_proxy(s, entry);
+    if (status) return status;
+    entry->observed = (struct bam_observation){0};
+    if (s->enum_sequence == INT32_MAX) s->enum_sequence = 0;
+    entry->enum_seq = ++s->enum_sequence;
+    if (pw_node_enum_params(entry->proxy, entry->enum_seq,
+                            SPA_PARAM_Props, 0, 1, NULL) < 0)
+        return 16;
+    status = wait_sync(s, timeout_ms);
+    if (status == 9 || status == 10 || status == 8) s->failed = 1;
+    if (status) return status;
+    if (!entry->alive) return 4;
+    if (!entry->observed.flags) return 15;
+    *flags = entry->observed.flags;
+    *volume = entry->observed.volume;
+    *mute = entry->observed.mute;
+    return 0;
 }
