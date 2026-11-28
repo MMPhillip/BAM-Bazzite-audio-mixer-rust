@@ -31,3 +31,112 @@ pub fn serve_one<R: BufRead,W: Write>(r:&mut R,w:&mut W,e:&mut Engine)->io::Resu
  #[test] fn model_roundtrip(){let mut e=Engine::default();let mut out=Vec::new();serve_one(&mut &b"add 1 Music\n"[..],&mut out,&mut e).unwrap();assert_eq!(out,b"OK model-only\n");assert!(e.command(Command::Assign(1,"app".into())));}
  #[test] fn oversized(){let mut e=Engine::default();let mut out=Vec::new();serve_one(&mut &vec![b'a';MAX_LINE+2][..],&mut out,&mut e).unwrap();assert_eq!(out,b"ERR frame\n");}
 }
+
+
+/// Native node commands intentionally use a separate namespace from virtual-channel commands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NativeCommand { List, Set(u32, crate::device::Change) }
+pub trait NodeController {
+    fn list_nodes(&mut self) -> Vec<u32>;
+    fn set_node(&mut self, node: u32, change: crate::device::Change) -> Result<(), i32>;
+}
+pub fn parse_native(s: &str) -> Option<NativeCommand> {
+    let mut parts = s.split_whitespace();
+    match parts.next()? {
+        "nodes" if parts.next().is_none() => Some(NativeCommand::List),
+        "node" => {
+            let node = parts.next()?.parse::<u32>().ok()?;
+            let field = parts.next()?;
+            let value = parts.next()?;
+            if parts.next().is_some() { return None; }
+            let change = match field {
+                "gain" => {
+                    let volume = value.parse::<f32>().ok()?;
+                    if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {return None;}
+                    crate::device::Change::Volume(volume)
+                },
+                "mute" => crate::device::Change::Mute(match value {
+                    "true" => true, "false" => false, _ => return None
+                }),
+                _ => return None,
+            };
+            Some(NativeCommand::Set(node, change))
+        }
+        _ => None,
+    }
+}
+/// Handles one line; native replies report protocol submission, never actual applied volume.
+pub fn serve_one_native<R: BufRead, W: Write, T: NodeController>(
+    r: &mut R, w: &mut W, engine: &mut Engine, native: &mut T
+) -> io::Result<()> {
+    use std::io::Read;
+    let mut bytes = Vec::with_capacity(256);
+    r.take((MAX_LINE+1) as u64).read_until(b'\n', &mut bytes)?;
+    if bytes.len()>MAX_LINE || bytes.last()!=Some(&b'\n') {
+        return w.write_all(b"ERR frame\n");
+    }
+    let s = match std::str::from_utf8(&bytes[..bytes.len()-1]) {
+        Ok(s) => s, Err(_) => return w.write_all(b"ERR utf8\n")
+    };
+    if let Some(cmd) = parse_native(s) {
+        return match cmd {
+            NativeCommand::List => {
+                let nodes = native.list_nodes();
+                write!(w, "OK streams")?;
+                for id in nodes { write!(w, " {id}")?; }
+                w.write_all(b"\n")
+            }
+            NativeCommand::Set(id, change) => match native.set_node(id, change) {
+                Ok(()) => w.write_all(b"OK submitted-unverified\n"),
+                Err(code) => writeln!(w, "ERR native-{code}"),
+            }
+        };
+    }
+    // Invalid native commands must not be accepted as virtual-channel commands.
+    if s=="nodes" || s.starts_with("nodes ") || s=="node" || s.starts_with("node ") {
+        return w.write_all(b"ERR native-command\n");
+    }
+    serve_one(&mut &bytes[..], w, engine)
+}
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use crate::device::Change;
+    struct Mock { last: Option<(u32,Change)> }
+    impl NodeController for Mock {
+        fn list_nodes(&mut self) -> Vec<u32> { vec![5,8] }
+        fn set_node(&mut self, id:u32, change:Change)->Result<(),i32> {
+            self.last=Some((id,change)); Ok(())
+        }
+    }
+    #[test] fn parse_native_commands() {
+        assert_eq!(parse_native("nodes"), Some(NativeCommand::List));
+        assert_eq!(parse_native("node 5 gain 0.5"),Some(NativeCommand::Set(5,Change::Volume(0.5))));
+        assert!(parse_native("node 5 gain NaN").is_none());
+        assert!(parse_native("node 5 mute maybe").is_none());
+        assert!(parse_native("node 5 gain 0.5 trailing").is_none());
+    }
+    #[test] fn native_roundtrip_mock() {
+        let mut e=Engine::default();
+        let mut mock=Mock{last:None};
+        let mut out=Vec::new();
+        serve_one_native(&mut &b"node 5 mute true\n"[..],&mut out,&mut e,&mut mock).unwrap();
+        assert_eq!(out,b"OK submitted-unverified\n");
+        assert_eq!(mock.last,Some((5,Change::Mute(true))));
+    }
+    #[test] fn native_list_mock() {
+        let mut e=Engine::default();
+        let mut mock=Mock{last:None};
+        let mut out=Vec::new();
+        serve_one_native(&mut &b"nodes\n"[..],&mut out,&mut e,&mut mock).unwrap();
+        assert_eq!(out,b"OK streams 5 8\n");
+    }
+    #[test] fn invalid_native_does_not_mutate_model() {
+        let mut e=Engine::default();
+        let mut mock=Mock{last:None};
+        let mut out=Vec::new();
+        serve_one_native(&mut &b"node 5 gain NaN\n"[..],&mut out,&mut e,&mut mock).unwrap();
+        assert_eq!(out,b"ERR native-command\n");
+        assert!(mock.last.is_none());
+    }
+}
