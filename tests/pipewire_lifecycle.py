@@ -58,7 +58,7 @@ def expect(socket_path, expected_prefix, daemon, server, timeout=35):
     )
 
 
-def main(binary):
+def main(binary, synthetic_binary):
     with tempfile.TemporaryDirectory(prefix="bam-pw-lifecycle-") as root:
         runtime = pathlib.Path(root) / "runtime"
         runtime.mkdir(mode=0o700)
@@ -76,6 +76,9 @@ def main(binary):
         bam_log = open(daemon_log, "ab", buffering=0)
         pipewire = None
         daemon = None
+        synthetic = None
+        synthetic_log_path = pathlib.Path(root) / "synthetic.log"
+        stream_log = open(synthetic_log_path, "ab", buffering=0)
         try:
             pipewire = subprocess.Popen(
                 ["pipewire"], env=env, stdout=pw_log, stderr=subprocess.STDOUT
@@ -86,6 +89,40 @@ def main(binary):
             )
             first = expect(socket_path, "OK streams", daemon, pipewire)
             print("PASS: BAM establishes a connection to an isolated PipeWire server")
+            synthetic = subprocess.Popen(
+                [synthetic_binary], env=env,
+                stdout=stream_log, stderr=subprocess.STDOUT
+            )
+            observed_node = None
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline:
+                if synthetic.poll() is not None:
+                    raise AssertionError("Synthetic stream exited unexpectedly")
+                reply = ask(socket_path)
+                parts = reply.split()
+                if parts[:2] == ["OK", "streams"] and len(parts) > 2:
+                    observed_node = int(parts[2])
+                    break
+                time.sleep(0.20)
+            if observed_node is None:
+                raise AssertionError("Synthetic playback stream not found by BAM registry")
+            print(f"PASS: real native registry discovers synthetic playback stream {observed_node}")
+            props_reply = ask(socket_path, f"node {observed_node} read")
+            if not (props_reply.startswith("OK observed-props") or
+                    props_reply.startswith("ERR native-")):
+                raise AssertionError(f"unexpected native parameter response: {props_reply}")
+            print(f"INFO: real stream SPA Props readback: {props_reply}")
+            verified = ask(socket_path, f"node {observed_node} gain 0.5 verify")
+            if not (verified == "OK observed-props" or
+                    verified == "ERR unverified-mismatch" or
+                    verified.startswith("ERR native-")):
+                raise AssertionError(f"unexpected verification response: {verified}")
+            if verified == "OK observed-props":
+                print("PASS: synthetic stream reported requested volume via independent readback")
+            else:
+                print(f"LIMITATION: native SPA Props write not confirmed: {verified}")
+            stop(synthetic)
+            synthetic = None
             stop(pipewire)
             pipewire = None
             second = expect(socket_path, "ERR native-", daemon, None, timeout=20)
@@ -106,15 +143,20 @@ def main(binary):
             print(log_path.read_text(errors="replace")[-8000:], file=sys.stderr)
             print("=== isolated bam.log ===", file=sys.stderr)
             print(daemon_log.read_text(errors="replace")[-8000:], file=sys.stderr)
+            print("=== isolated synthetic.log ===", file=sys.stderr)
+            print(synthetic_log_path.read_text(errors="replace")[-8000:], file=sys.stderr)
             raise
         finally:
+            stop(synthetic)
             stop(daemon)
             stop(pipewire)
             pw_log.close()
             bam_log.close()
+            stream_log.close()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: pipewire_lifecycle.py /path/to/bam-daemon")
-    main(str(pathlib.Path(sys.argv[1]).resolve()))
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: pipewire_lifecycle.py /path/to/bam-daemon /path/to/bam-ci-stream")
+    main(str(pathlib.Path(sys.argv[1]).resolve()),
+         str(pathlib.Path(sys.argv[2]).resolve()))

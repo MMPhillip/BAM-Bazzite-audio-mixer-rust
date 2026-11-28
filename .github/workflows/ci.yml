@@ -45,8 +45,10 @@ jobs:
         run: |
           cc -std=gnu11 -Wall -Wextra -Werror $(pkg-config --cflags libspa-0.2) tests/observe.c -o /tmp/bam-observe
           /tmp/bam-observe
-      - name: Verify isolated PipeWire connection and reconnect
-        run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon
+      - name: Compile synthetic playback stream for isolated test
+        run: cc -std=gnu11 -Wall -Wextra -Werror tests/synthetic_stream.c -o /tmp/bam-ci-stream $(pkg-config --cflags --libs libpipewire-0.3)
+      - name: Verify real isolated PipeWire stream, readback and reconnect
+        run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon /tmp/bam-ci-stream
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
         with:

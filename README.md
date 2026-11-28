@@ -2,7 +2,7 @@
 
 Early development workspace for a native Linux audio mixer.
 
-> **Development status: alpha.11.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
+> **Development status: alpha.12.** The native stream-control backend maintains an opt-in persistent PipeWire connection and submits experimental SPA Props over the PipeWire C API, but the full mixer (virtual channels, device routing, OBS, UI) does not exist yet. Do not install it as a replacement for the working Python BAM.
 
 ## CI and building
 
@@ -43,7 +43,7 @@ cargo run --features native --bin bam-node-control -- mute 42 true --apply
 By default, `bam-daemon` is still **model-only**. Native mode is an isolated explicit opt-in; it does not change hardware devices.
 
 
-## Persistent experimental daemon (alpha.11)
+## Persistent experimental daemon (alpha.12)
 
 The default `bam-daemon` is unchanged and **model-only**. With the `native` build feature, there is an additional, explicitly opt-in mode:
 
@@ -64,14 +64,15 @@ Recovery: the daemon polls native events while idle, performs bounded periodic h
 
 Caveats: SPA Props readback is implemented but not yet validated against real PipeWire/WirePlumber streams; no full Dual Mix, and native commands may block briefly while the server connection is retried. This is an experimental integration point, not a usable mixer. Avoid applying commands to production streams.
 
-## Isolated PipeWire integration test (alpha.11)
+## Isolated PipeWire integration test (alpha.12)
 
-GitHub Actions now launches its **own** temporary PipeWire server and starts BAM's native daemon in a private runtime directory. It verifies connection, explicit failure when the server stops, automatic reconnection after restart, and repeated socket requests. This test does **not** touch host sound devices and never sends audio writes. It validates real PipeWire connections and recovery, not actual volume changes, Stream/Monitor routing, parameter readback from a real application, or OBS.
+GitHub Actions now launches its **own** temporary PipeWire server and starts BAM's native daemon in a private runtime directory. It verifies connection, explicit failure when the server stops, automatic reconnection after restart, and repeated socket requests. This test does **not** touch host sound devices and never sends audio writes. It validates real PipeWire connections and recovery. A **synthetic playback stream** is created inside the isolated server, discovered by the native registry, and queried for real SPA Props. Experimental volume writes are attempted only on that synthetic stream, never on physical audio devices. The check reports whether the readback confirms the requested volume, but does not consider unsupported SPA Props a success. This does not yet validate Stream/Monitor routing or OBS.
 
 Run the same sandbox check on a development Linux host with the PipeWire runtime installed:
 
 ```sh
-python3 tests/pipewire_lifecycle.py target/release/bam-daemon
+cc -std=gnu11 -Wall -Wextra tests/synthetic_stream.c -o /tmp/bam-ci-stream $(pkg-config --cflags --libs libpipewire-0.3)
+python3 tests/pipewire_lifecycle.py target/release/bam-daemon /tmp/bam-ci-stream
 ```
 
 ## Roadmap
