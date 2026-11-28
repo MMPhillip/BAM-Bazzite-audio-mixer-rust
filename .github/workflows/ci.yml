@@ -20,15 +20,15 @@ jobs:
       - name: Build release binaries
         run: cargo build --release
   pipewire:
-    name: Native PipeWire compile check
+    name: Native PipeWire compile and isolated runtime
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install native headers
+      - name: Install native headers and headless PipeWire runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config
+          sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config pipewire-bin libpipewire-0.3-modules
       - name: Test native feature
         run: cargo test --all-targets --features native
       - name: Build native release
@@ -45,6 +45,8 @@ jobs:
         run: |
           cc -std=gnu11 -Wall -Wextra -Werror $(pkg-config --cflags libspa-0.2) tests/observe.c -o /tmp/bam-observe
           /tmp/bam-observe
+      - name: Verify isolated PipeWire connection and reconnect
+        run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4
         with:
