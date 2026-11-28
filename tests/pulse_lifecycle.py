@@ -156,6 +156,41 @@ def main(binary, generator, daemon_binary):
                 raise AssertionError(f"daemon volume mismatch: {measured}")
             print(f"PASS: persistent daemon volume confirmed by independent CLI readback ({measured:.3f})")
 
+            # The Pulse server is deliberately restarted while BAM stays alive.
+            # The daemon must not return a stale success while the server is down.
+            stop(stream)
+            stream=None
+            stop(pulse)
+            pulse=None
+            def unavailable():
+                result=ipc(daemon_socket,"pulse list")
+                return result if result.startswith("ERR pulse-") else None
+            until(unavailable,timeout=16)
+            print("PASS: persistent daemon reports pipewire-pulse outage as an error")
+            pulse=subprocess.Popen(["pipewire-pulse"],env=env,
+                                   stdout=pulselog,stderr=subprocess.STDOUT)
+            until(connected,timeout=25)
+            def recovered():
+                result=ipc(daemon_socket,"pulse list")
+                return result if result.startswith("OK sink-inputs") else None
+            until(recovered,timeout=25)
+            print("PASS: persistent daemon reconnects after pipewire-pulse restart")
+
+            loaded=command(["pactl","load-module","module-null-sink",
+                            "sink_name=bam_ci_sink"],env)
+            if loaded.returncode!=0:
+                raise AssertionError(f"restored null-sink module failed: {loaded.stderr}")
+            stream=subprocess.Popen([generator],env=env,stdout=streamlog,
+                                    stderr=subprocess.STDOUT)
+            index=until(live_input,timeout=20)
+            result=ipc(daemon_socket,f"pulse mute {index} true")
+            if result!="OK observed-pulse":
+                raise AssertionError(f"post-reconnect mute failed: {result}")
+            observed=command([binary,"read",str(index)],env)
+            if "mute=true" not in observed.stdout:
+                raise AssertionError(f"post-reconnect mute not observed: {observed.stdout}")
+            print("PASS: actual mute works after full Pulse server restart")
+
         except Exception:
             for name in ("pipewire.log","pipewire-pulse.log","stream.log","daemon.log"):
                 logpath=pathlib.Path(root)/name
