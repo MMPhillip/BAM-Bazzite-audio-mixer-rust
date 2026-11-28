@@ -1,10 +1,22 @@
 //! Bounded IPC namespace for real pipewire-pulse sink-input control.
 #![cfg(feature = "pulse")]
-use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::{SinkInput, VirtualBus, DualState}};
+use crate::{engine::Engine, ipc::{self, MAX_LINE}, pulse::{SinkInput, VirtualBus, DualState, MonitorOutput}};
 use std::io::{self, BufRead, Write};
 
 #[derive(Clone,Debug,PartialEq)]
-pub enum PulseCommand { List, Busses, DualStart, DualStop, DualStatus, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
+pub enum PulseCommand { List, Busses, DualStart, DualStop, DualStatus, MonitorAttach(String), MonitorDetach, MonitorStatus, Read(u32), Gain(u32,f32), Mute(u32,bool), Route(u32,VirtualBus) }
+pub fn allowed_output_name(s:&str)->bool {
+    let ascii=s.as_bytes();
+    (15..160).contains(&ascii.len()) &&
+    (s.starts_with("alsa_output.")||s.starts_with("bluez_output.")) &&
+    ascii.iter().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-'|b'.'|b':'))
+}
+fn monitor_message(x:&MonitorOutput)->String {
+    match x.name(){
+        Some(name)=>format!("OK monitor sink={} module={} sink_name={name}",x.sink_index,x.module_id),
+        None=>format!("ERR pulse-15"),
+    }
+}
 fn dual_message(x:&DualState)->String {
     let mut message=format!("OK dual monitor={} stream={} bridge={}",
                             x.monitor_sink,x.stream_sink,x.bridge_module);
@@ -23,6 +35,9 @@ pub trait PulseControl {
     fn dual_start(&mut self)->Result<DualState,i32>{Err(23)}
     fn dual_stop(&mut self)->Result<(),i32>{Err(23)}
     fn dual_status(&mut self)->Result<DualState,i32>{Err(23)}
+    fn monitor_attach(&mut self,_name:&str)->Result<MonitorOutput,i32>{Err(23)}
+    fn monitor_detach(&mut self)->Result<(),i32>{Err(23)}
+    fn monitor_status(&mut self)->Result<MonitorOutput,i32>{Err(23)}
 }
 pub fn parse_pulse(input:&str)->Option<PulseCommand> {
     let mut p=input.split_whitespace();
@@ -30,6 +45,19 @@ pub fn parse_pulse(input:&str)->Option<PulseCommand> {
     let op=p.next()?;
     if op=="list" && p.next().is_none(){return Some(PulseCommand::List);}
     if op=="busses" && p.next().is_none(){return Some(PulseCommand::Busses);}
+    if op=="monitor" {
+        let action=p.next()?;
+        return match action {
+            "status" if p.next().is_none()=>Some(PulseCommand::MonitorStatus),
+            "detach" if p.next().is_none()=>Some(PulseCommand::MonitorDetach),
+            "attach"=>{
+                let name=p.next()?;
+                if !allowed_output_name(name)||p.next().is_some(){return None;}
+                Some(PulseCommand::MonitorAttach(name.into()))
+            },
+            _=>None,
+        };
+    }
     if op=="dual" {
         let action=p.next()?;
         if p.next().is_some(){return None;}
@@ -74,6 +102,18 @@ pub fn serve_one_pulse<R:BufRead,W:Write,T:PulseControl>(
     };
     if let Some(cmd)=parse_pulse(command){
         return match cmd {
+            PulseCommand::MonitorAttach(name)=>match pulse.monitor_attach(&name){
+                Ok(x)=>writeln!(out,"{}",monitor_message(&x)),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
+            PulseCommand::MonitorDetach=>match pulse.monitor_detach(){
+                Ok(())=>out.write_all(b"OK monitor-detached\n"),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
+            PulseCommand::MonitorStatus=>match pulse.monitor_status(){
+                Ok(x)=>writeln!(out,"{}",monitor_message(&x)),
+                Err(code)=>writeln!(out,"ERR pulse-{code}"),
+            },
             PulseCommand::DualStart=>match pulse.dual_start(){
                 Ok(x)=>writeln!(out,"{}",dual_message(&x)),
                 Err(code)=>writeln!(out,"ERR pulse-{code}"),
@@ -132,12 +172,30 @@ mod tests {
     use super::*;
     fn info()->SinkInput{SinkInput{index:11,channels:2,gain:0.4,mute:1}}
     #[derive(Default)]
-    struct Mock {gain:Option<f32>,mute:Option<bool>,route:Option<(u32,VirtualBus)>,dual:bool,fail:bool}
+    struct Mock {gain:Option<f32>,mute:Option<bool>,route:Option<(u32,VirtualBus)>,dual:bool,physical:Option<String>,fail:bool}
     impl PulseControl for Mock {
         fn list(&mut self)->Result<Vec<SinkInput>,i32>{if self.fail{Err(21)}else{Ok(vec![info()])}}
         fn read(&mut self,_index:u32)->Result<SinkInput,i32>{if self.fail{Err(21)}else{Ok(info())}}
         fn gain(&mut self,_index:u32,v:f32)->Result<(),i32>{self.gain=Some(v);if self.fail{Err(21)}else{Ok(())}}
         fn mute(&mut self,_index:u32,v:bool)->Result<(),i32>{self.mute=Some(v);if self.fail{Err(21)}else{Ok(())}}
+        fn monitor_attach(&mut self,name:&str)->Result<MonitorOutput,i32>{
+            if self.fail{return Err(21);}
+            if !self.dual{return Err(18);}
+            if self.physical.is_some(){return Err(17);}
+            self.physical=Some(name.to_owned());
+            self.monitor_status()
+        }
+        fn monitor_detach(&mut self)->Result<(),i32>{
+            if self.fail{return Err(21);}
+            if self.physical.take().is_some(){Ok(())}else{Err(18)}
+        }
+        fn monitor_status(&mut self)->Result<MonitorOutput,i32>{
+            if self.fail{return Err(21);}
+            let name=self.physical.as_ref().ok_or(18)?;
+            let mut x=MonitorOutput{sink_index:22,module_id:33,..MonitorOutput::default()};
+            x.sink_name[..name.len()].copy_from_slice(name.as_bytes());
+            Ok(x)
+        }
         fn dual_start(&mut self)->Result<DualState,i32>{
             if self.fail{return Err(21);}
             if self.dual{return Err(17);}
@@ -153,6 +211,7 @@ mod tests {
             if self.fail{return Err(21);}
             if !self.dual{return Err(18);}
             self.dual=false;
+            self.physical=None;
             Ok(())
         }
         fn bus_index(&mut self,bus:VirtualBus)->Result<u32,i32>{
@@ -185,6 +244,15 @@ mod tests {
         assert_eq!(parse_pulse("pulse dual status"),Some(PulseCommand::DualStatus));
         assert!(parse_pulse("pulse dual start more").is_none());
         assert!(parse_pulse("pulse dual restart").is_none());
+        assert_eq!(parse_pulse("pulse monitor status"),Some(PulseCommand::MonitorStatus));
+        assert_eq!(parse_pulse("pulse monitor detach"),Some(PulseCommand::MonitorDetach));
+        assert_eq!(parse_pulse("pulse monitor attach alsa_output.usb-G435"),
+            Some(PulseCommand::MonitorAttach("alsa_output.usb-G435".into())));
+        for wrong in ["pulse monitor attach bam_stream","pulse monitor attach alsa_output.test\\evil",
+                      "pulse monitor attach alsa_output.test;ls",
+                      "pulse monitor attach alsa_output.test extra","pulse monitor attach /dev/audio"]{
+            assert!(parse_pulse(wrong).is_none(),"{wrong}");
+        }
     }
     #[test]fn real_namespaced_roundtrip(){
         let mut m=Mock::default();
@@ -200,6 +268,14 @@ mod tests {
         assert_eq!(m.route,Some((11,VirtualBus::Stream)));
         assert_eq!(ask(&mut m,"pulse dual status"),"ERR pulse-18\n");
         assert_eq!(ask(&mut m,"pulse dual start"),"OK dual monitor=7 stream=8 bridge=9\n");
+        assert_eq!(ask(&mut m,"pulse monitor status"),"ERR pulse-18\n");
+        assert_eq!(ask(&mut m,"pulse monitor attach alsa_output.G435"),
+            "OK monitor sink=22 module=33 sink_name=alsa_output.G435\n");
+        assert_eq!(ask(&mut m,"pulse monitor status"),
+            "OK monitor sink=22 module=33 sink_name=alsa_output.G435\n");
+        assert_eq!(ask(&mut m,"pulse monitor attach alsa_output.G435"),"ERR pulse-17\n");
+        assert_eq!(ask(&mut m,"pulse monitor detach"),"OK monitor-detached\n");
+        assert_eq!(ask(&mut m,"pulse monitor detach"),"ERR pulse-18\n");
         assert_eq!(ask(&mut m,"pulse dual start"),"ERR pulse-17\n");
         assert_eq!(ask(&mut m,"pulse dual status"),"OK dual monitor=7 stream=8 bridge=9\n");
         assert_eq!(ask(&mut m,"pulse dual stop"),"OK dual-stopped\n");
@@ -222,6 +298,8 @@ mod tests {
         assert_eq!(ask(&mut m,"pulse route 11 monitor"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse dual start"),"ERR pulse-21\n");
         assert_eq!(ask(&mut m,"pulse dual status"),"ERR pulse-21\n");
+        assert_eq!(ask(&mut m,"pulse monitor attach alsa_output.G435"),"ERR pulse-21\n");
+        assert_eq!(ask(&mut m,"pulse monitor status"),"ERR pulse-21\n");
     }
     #[test]fn unknown_request_does_not_execute(){
         let mut m=Mock::default();

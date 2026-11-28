@@ -1,6 +1,6 @@
 //! Native libpulse control for PipeWire's PulseAudio compatibility server.
 //! No subprocesses. This backend operates on sink-input indices, not PipeWire node IDs.
-use std::{ffi::c_void,marker::PhantomData,ptr::NonNull,rc::Rc,time::Instant};
+use std::{ffi::{c_void,CString},marker::PhantomData,ptr::NonNull,rc::Rc,time::Instant};
 use crate::{recovery::RetrySchedule,pulse_ipc::PulseControl};
 #[repr(C)]
 #[derive(Clone,Copy,Debug,Default)]
@@ -36,6 +36,22 @@ impl DualState {
         if monitor.is_empty()||stream.is_empty(){None}else{Some((monitor,stream))}
     }
 }
+#[repr(C)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct MonitorOutput {
+    pub sink_index:u32,
+    pub module_id:u32,
+    pub sink_name:[u8;160],
+}
+impl Default for MonitorOutput {
+    fn default()->Self{Self{sink_index:0,module_id:0,sink_name:[0;160]}}
+}
+impl MonitorOutput {
+    pub fn name(&self)->Option<&str>{
+        let n=self.sink_name.iter().position(|&b|b==0)?;
+        std::str::from_utf8(&self.sink_name[..n]).ok().filter(|x|!x.is_empty())
+    }
+}
 #[link(name="bam_pulse_control",kind="static")]
 #[link(name="pulse")]
 extern "C" {
@@ -49,6 +65,9 @@ extern "C" {
     fn bam_pa_dual_start(s:*mut c_void,info:*mut DualState,timeout_ms:u32)->i32;
     fn bam_pa_dual_stop(s:*mut c_void,timeout_ms:u32)->i32;
     fn bam_pa_dual_status(s:*mut c_void,info:*mut DualState,timeout_ms:u32)->i32;
+    fn bam_pa_monitor_attach(s:*mut c_void,target:*const std::ffi::c_char,output:*mut MonitorOutput,timeout_ms:u32)->i32;
+    fn bam_pa_monitor_detach(s:*mut c_void,timeout_ms:u32)->i32;
+    fn bam_pa_monitor_status(s:*mut c_void,output:*mut MonitorOutput,timeout_ms:u32)->i32;
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum VirtualBus { Monitor, Stream }
@@ -115,6 +134,21 @@ impl PulseSession {
         let code=unsafe{bam_pa_dual_status(self.ptr.as_ptr(),&mut info,1000)};
         if code==0{Ok(info)}else{Err(code)}
     }
+    pub fn monitor_attach(&mut self,name:&str)->Result<MonitorOutput,i32>{
+        let c_name=CString::new(name).map_err(|_|2)?;
+        let mut result=MonitorOutput::default();
+        let code=unsafe{bam_pa_monitor_attach(self.ptr.as_ptr(),c_name.as_ptr(),&mut result,1000)};
+        if code==0{Ok(result)}else{Err(code)}
+    }
+    pub fn monitor_detach(&mut self)->Result<(),i32>{
+        let code=unsafe{bam_pa_monitor_detach(self.ptr.as_ptr(),1000)};
+        if code==0{Ok(())}else{Err(code)}
+    }
+    pub fn monitor_status(&mut self)->Result<MonitorOutput,i32>{
+        let mut result=MonitorOutput::default();
+        let code=unsafe{bam_pa_monitor_status(self.ptr.as_ptr(),&mut result,1000)};
+        if code==0{Ok(result)}else{Err(code)}
+    }
 }
 impl Drop for PulseSession {fn drop(&mut self){unsafe{bam_pa_close(self.ptr.as_ptr())}}}
 impl PulseControl for PulseSession {
@@ -127,6 +161,9 @@ impl PulseControl for PulseSession {
     fn dual_start(&mut self)->Result<DualState,i32>{PulseSession::dual_start(self)}
     fn dual_stop(&mut self)->Result<(),i32>{PulseSession::dual_stop(self)}
     fn dual_status(&mut self)->Result<DualState,i32>{PulseSession::dual_status(self)}
+    fn monitor_attach(&mut self,name:&str)->Result<MonitorOutput,i32>{PulseSession::monitor_attach(self,name)}
+    fn monitor_detach(&mut self)->Result<(),i32>{PulseSession::monitor_detach(self)}
+    fn monitor_status(&mut self)->Result<MonitorOutput,i32>{PulseSession::monitor_status(self)}
 }
 /// Single-threaded persistent libpulse connection with bounded retries.
 /// Never replays a failed write; success requires readback inside libpulse.
@@ -171,6 +208,27 @@ impl ResilientPulse{
     }
 }
 impl PulseControl for ResilientPulse {
+    fn monitor_attach(&mut self,name:&str)->Result<MonitorOutput,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.monitor_attach(name);
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn monitor_detach(&mut self)->Result<(),i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.monitor_detach();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
+    fn monitor_status(&mut self)->Result<MonitorOutput,i32>{
+        self.maintain();
+        let Some(s)=self.session.as_mut()else{return Err(21)};
+        let result=s.monitor_status();
+        if let Err(code)=result{self.track_error(code);}
+        result
+    }
     fn dual_start(&mut self)->Result<DualState,i32> {
         self.maintain();
         let Some(s)=self.session.as_mut()else{return Err(21)};
@@ -249,6 +307,15 @@ mod tests {
     #[test] fn dual_state_layout_is_c_compatible() {
         assert_eq!(std::mem::size_of::<DualState>(),204);
         assert_eq!(std::mem::align_of::<DualState>(),4);
+    }
+    #[test]fn monitor_output_layout_and_encoding(){
+        assert_eq!(std::mem::size_of::<MonitorOutput>(),168);
+        assert_eq!(std::mem::align_of::<MonitorOutput>(),4);
+        let mut o=MonitorOutput::default();
+        assert_eq!(o.name(),None);
+        let src=b"alsa_output.test";
+        o.sink_name[..src.len()].copy_from_slice(src);
+        assert_eq!(o.name(),Some("alsa_output.test"));
     }
     #[test] fn dual_name_is_safely_decoded() {
         let mut state=DualState::default();
