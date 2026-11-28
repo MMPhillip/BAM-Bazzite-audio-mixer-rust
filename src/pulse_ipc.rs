@@ -9,7 +9,7 @@ pub fn allowed_output_name(s:&str)->bool {
     let ascii=s.as_bytes();
     (15..160).contains(&ascii.len()) &&
     (s.starts_with("alsa_output.")||s.starts_with("bluez_output.")) &&
-    ascii.iter().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-'|b'.'|b':'))
+    ascii.iter().all(|b|b.is_ascii_alphanumeric()||matches!(*b,b'_'|b'-'|b'.'|b':'))
 }
 fn monitor_message(x:&MonitorOutput)->String {
     match x.name(){

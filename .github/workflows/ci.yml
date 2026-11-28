@@ -57,7 +57,7 @@ jobs:
         run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon /tmp/bam-ci-stream
       - name: Build isolated PulseAudio-compatible silent source
         run: cc -std=gnu11 -Wall -Wextra -Werror tests/pulse_silent_stream.c -o /tmp/bam-pulse-ci-stream $(pkg-config --cflags --libs libpulse-simple)
-      - name: Verify live native Dual Mix mirror with nonzero audio and cleanup
+      - name: Verify native Dual Mix, headset monitor, OBS source and cleanup
         run: dbus-run-session -- python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream ./target/release/bam-daemon
       - name: Archive experimental native binaries
         uses: actions/upload-artifact@v4

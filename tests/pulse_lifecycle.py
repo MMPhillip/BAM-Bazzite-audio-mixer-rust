@@ -223,7 +223,25 @@ def main(binary, generator, daemon_binary):
                     raise AssertionError(f"independent readback failed for {bus}")
                 print(f"PASS: application stream routed to virtual {bus} sink {sink}")
 
-            # Check actual nonzero audio crosses Monitor -> Stream, not just topology.
+            # Synthetic hardware sink: no host audio devices are exposed to CI.
+            # Test explicit attachment and reject feedback to BAM virtual outputs.
+            headset_name="alsa_output.bam_ci_headphones"
+            fake=command(["pactl","load-module","module-null-sink",
+                          f"sink_name={headset_name}"],env)
+            if fake.returncode:
+                raise AssertionError(f"cannot make fake headphones: {fake.stderr}")
+            if ipc(daemon_socket,f"pulse monitor attach {stream_name}")!="ERR pulse-command":
+                raise AssertionError("virtual sink must not be accepted as physical headset")
+            attached=ipc(daemon_socket,f"pulse monitor attach {headset_name}")
+            if not attached.startswith("OK monitor sink=") or f"sink_name={headset_name}" not in attached:
+                raise AssertionError(f"headphone attach not verified: {attached}")
+            if ipc(daemon_socket,"pulse monitor status")!=attached:
+                raise AssertionError("headphone output status changed unexpectedly")
+            if ipc(daemon_socket,f"pulse monitor attach {headset_name}")!="ERR pulse-17":
+                raise AssertionError("double headset attach must be rejected")
+            print("PASS: opt-in headset monitor attached without touching default routing")
+
+            # Check actual nonzero audio crosses Monitor -> both Stream and headset.
             # A synthesized original 440 Hz tone is played only to Monitor.
             tonefile=pathlib.Path(root)/"bam-original-tone.wav"
             with wave.open(str(tonefile),"wb") as audio:
@@ -234,11 +252,16 @@ def main(binary, generator, daemon_binary):
                     struct.pack("<h",int(12000*math.sin(2*math.pi*440*n/48000)))
                     for n in range(96000)))
             rawfile=pathlib.Path(root)/"stream-capture.raw"
-            with rawfile.open("wb") as capture_file:
+            headsetfile=pathlib.Path(root)/"headset-capture.raw"
+            with rawfile.open("wb") as capture_file, headsetfile.open("wb") as headset_output:
                 capture=subprocess.Popen(
                     ["parec",f"--device={stream_name}.monitor","--raw",
                      "--format=s16le","--rate=48000","--channels=1"],
                     env=env,stdout=capture_file,stderr=streamlog)
+                headset_capture=subprocess.Popen(
+                    ["parec",f"--device={headset_name}.monitor","--raw",
+                     "--format=s16le","--rate=48000","--channels=1"],
+                    env=env,stdout=headset_output,stderr=streamlog)
                 try:
                     time.sleep(0.8)
                     played=subprocess.run(
@@ -250,14 +273,36 @@ def main(binary, generator, daemon_binary):
                     time.sleep(0.5)
                 finally:
                     stop(capture)
-            pcm=rawfile.read_bytes()
-            sample_count=len(pcm)//2
-            peak=max((abs(s[0]) for s in struct.iter_unpack("<h",pcm[:sample_count*2])),
-                     default=0)
-            if sample_count<1000 or peak<900:
+                    stop(headset_capture)
+            def measured_peak(path):
+                pcm=path.read_bytes()
+                return len(pcm)//2,max(
+                    (abs(v[0]) for v in struct.iter_unpack("<h",pcm[:len(pcm)//2*2])),
+                    default=0)
+            samples,peak=measured_peak(rawfile)
+            hsamples,hpeak=measured_peak(headsetfile)
+            if samples<1000 or peak<900:
                 raise AssertionError(
-                    f"no confirmed nonzero Stream audio (samples={sample_count}, peak={peak})")
-            print(f"PASS: real nonzero signal duplicated from Monitor to Stream (peak={peak})")
+                    f"no Stream signal (samples={samples}, peak={peak})")
+            if hsamples<1000 or hpeak<900:
+                raise AssertionError(
+                    f"no headset signal (samples={hsamples}, peak={hpeak})")
+            print(f"PASS: real nonzero audio simultaneous to Stream (peak={peak}) and headphones (peak={hpeak})")
+
+            # A detached output does not remove hardware, or disrupt the Stream.
+            if ipc(daemon_socket,"pulse monitor detach")!="OK monitor-detached":
+                raise AssertionError("headphone bridge detach failed")
+            if ipc(daemon_socket,"pulse monitor status")!="ERR pulse-18":
+                raise AssertionError("detached headphone status incorrectly active")
+            reattached=ipc(daemon_socket,f"pulse monitor attach {headset_name}")
+            if not reattached.startswith("OK monitor sink="):
+                raise AssertionError(f"cannot reattach headphone sink: {reattached}")
+            print("PASS: explicit headphone detach and reattach")
+            cli=pathlib.Path(daemon_binary).with_name("bamctl")
+            source=command([str(cli),"obs-source"],env)
+            if source.returncode or source.stdout.strip()!=f"{stream_name}.monitor":
+                raise AssertionError(f"OBS source discovery invalid: {source.stdout} {source.stderr}")
+            print("PASS: bamctl obs-source returns exact capture device")
 
             stopped=ipc(daemon_socket,"pulse dual stop")
             if stopped!="OK dual-stopped":
@@ -268,8 +313,8 @@ def main(binary, generator, daemon_binary):
                 sinks=command(["pactl","--format=json","list","sinks"],env)
                 if sinks.returncode!=0:return None
                 names={str(sink.get("name","")) for sink in json.loads(sinks.stdout)}
-                if "bam_monitor" not in names or "bam_stream" not in names:
-                    raise AssertionError("BAM touched pre-existing legacy audio sinks")
+                if "bam_monitor" not in names or "bam_stream" not in names or headset_name not in names:
+                    raise AssertionError("BAM removed legacy or physical-test sink")
                 return True if monitor_name not in names and stream_name not in names else None
             until(virtual_sinks_gone,timeout=12)
             print("PASS: dual stop unloads only BAM-owned virtual devices, preserving legacy sinks")
