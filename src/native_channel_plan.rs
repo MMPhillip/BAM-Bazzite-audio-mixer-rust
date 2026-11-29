@@ -79,6 +79,9 @@ impl NativeChannelPlan {
                 // Reconciliation is allowed to submit a fresh command.
                 self.submitted.remove(&stream.node_id);
             }
+            // Wait for WirePlumber's initial link before moving a fresh
+            // stream, preventing a race with session-manager auto-routing.
+            if !self.links.has_output_links(stream.node_id) {continue;}
             if self.submitted.get(&stream.node_id).is_some_and(|sent|
                 sent.generation==stream.generation && sent.destination==*destination) {
                 continue;
@@ -127,6 +130,8 @@ mod tests {
     #[test] fn stream_restart_requires_new_intent_without_reassigning_app(){
         let mut c=config();
         c.observe_stream(ObservedStream{node_id:42,generation:10,application:"vlc".into()});
+        assert!(c.reconcile().is_empty());
+        c.observe_link(Link{id:89,output_node:42,input_node:21});
         let intent=c.reconcile().pop().unwrap();
         assert_eq!(intent.destination,"BAM_channel_0000000000000001");
         assert!(c.mark_submitted(intent));
@@ -136,6 +141,8 @@ mod tests {
         assert!(c.verified(42));
         c.remove_global(42);
         c.observe_stream(ObservedStream{node_id:43,generation:11,application:"vlc".into()});
+        assert!(c.reconcile().is_empty());
+        c.observe_link(Link{id:91,output_node:43,input_node:21});
         assert_eq!(c.reconcile().len(),1);
         assert!(!c.verified(43));
     }
@@ -160,6 +167,7 @@ mod tests {
     #[test] fn refused_send_can_be_retried(){
         let mut c=config();
         c.observe_stream(ObservedStream{node_id:42,generation:1,application:"vlc".into()});
+        c.observe_link(Link{id:89,output_node:42,input_node:21});
         let first=c.reconcile();
         assert_eq!(c.reconcile(),first);
         c.mark_submitted(first[0].clone());
@@ -168,6 +176,7 @@ mod tests {
     #[test] fn generation_reuse_invalidates_prior_submission(){
         let mut c=config();
         c.observe_stream(ObservedStream{node_id:42,generation:1,application:"vlc".into()});
+        c.observe_link(Link{id:89,output_node:42,input_node:21});
         let old=c.reconcile().pop().unwrap();
         c.mark_submitted(old.clone());
         c.observe_stream(ObservedStream{node_id:42,generation:2,application:"zen".into()});
@@ -183,6 +192,7 @@ mod tests {
     #[test] fn lost_link_reopens_request(){
         let mut c=config();
         c.observe_stream(ObservedStream{node_id:42,generation:1,application:"vlc".into()});
+        c.observe_link(Link{id:89,output_node:42,input_node:21});
         let intent=c.reconcile().pop().unwrap();
         c.mark_submitted(intent.clone());
         c.observe_link(Link{id:90,output_node:42,input_node:20});
