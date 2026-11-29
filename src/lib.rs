@@ -69,3 +69,6 @@ pub mod peak_meter;
 
 /// Declarative channel-to-PipeWire graph reconciliation; no I/O.
 pub mod routing;
+
+/// Verified routing executor contract; live backend adapter remains pending.
+pub mod route_executor;
