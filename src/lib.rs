@@ -81,3 +81,6 @@ pub mod channel_audio;
 
 /// Durable Rust channel registry snapshots (control/storage thread only).
 pub mod channel_storage;
+
+/// Rust coordinator for transactional application assignment.
+pub mod channel_coordinator;
