@@ -8,7 +8,7 @@ pub struct Channel {
     pub sink_name:String,
     pub applications:BTreeSet<String>,
 }
-#[derive(Debug,Default)]
+#[derive(Debug)]
 pub struct Registry {
     next_id:u64,
     channels:BTreeMap<u64,Channel>,
@@ -24,8 +24,11 @@ fn valid_app(app:&str)->bool {
     !app.is_empty() && app.len()<=128 && app.bytes().all(|x|x.is_ascii_alphanumeric()||matches!(x,b'_'|b'-'|b'.'))
 }
 fn sink_for(id:u64)->String { format!("BAM_channel_{id:016x}") }
+impl Default for Registry {
+    fn default()->Self { Self { next_id: 1, channels: BTreeMap::new(), app_owner: BTreeMap::new() } }
+}
 impl Registry {
-    pub fn new()->Self { Self {next_id:1,..Self::default()} }
+    pub fn new()->Self { Self::default() }
     pub fn channels(&self)->impl Iterator<Item=&Channel> {self.channels.values()}
     pub fn owner(&self,app:&str)->Option<u64> {self.app_owner.get(app).copied()}
     pub fn channel(&self,id:u64)->Option<&Channel> {self.channels.get(&id)}
