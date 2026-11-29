@@ -55,7 +55,24 @@ def main(service_binary,stream_binary):
                     pathlib.Path(log.name).read_text(errors="replace")[-2000:])
             result=cmd(["pw-dump"],env)
             if result.returncode:return None
-            return json.loads(result.stdout)
+            # pw-dump may emit several valid JSON snapshots while the graph
+            # is changing rapidly. Decode the latest complete array, rather
+            # than rejecting a second snapshot as "Extra data".
+            decoder=json.JSONDecoder()
+            text=result.stdout
+            position=0
+            latest=None
+            while position<len(text):
+                while position<len(text) and text[position].isspace():
+                    position+=1
+                if position>=len(text):break
+                try:
+                    parsed,end=decoder.raw_decode(text,position)
+                except json.JSONDecodeError:
+                    break
+                if isinstance(parsed,list):latest=parsed
+                position=end
+            return latest
 
         def sink_ids():
             graph=snapshot()
