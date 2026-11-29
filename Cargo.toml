@@ -57,3 +57,8 @@ required-features = ["native"]
 name = "bam-native-route-smoke"
 path = "src/bin/native_route_smoke.rs"
 required-features = ["native"]
+
+[[bin]]
+name = "bam-native-channel-session"
+path = "src/bin/native_channel_session.rs"
+required-features = ["native"]
