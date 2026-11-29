@@ -95,7 +95,11 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                         state.request();
                     } else if class==Some("Stream/Output/Audio")
                         && name==Some(STREAM)
-                        && object.props.as_ref().and_then(|p|p.get("application.id"))==Some(APP) {
+                        && (
+                            object.props.as_ref().and_then(|p|p.get("application.id"))==Some(APP)
+                            || object.props.as_ref().and_then(|p|p.get("application.name"))
+                                ==Some("BAM isolated routing validation")
+                        ) {
                         let mut state=on_add.borrow_mut();
                         if state.stream.is_some_and(|other|other!=object.id) {
                             eprintln!("ERR duplicate test application stream");
@@ -105,6 +109,11 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                         state.stream=Some(object.id);
                         eprintln!("BAM route source observed stream={}",object.id);
                         state.request();
+                    } else if name==Some(STREAM) {
+                        eprintln!("BAM route source rejected id={} class={class:?} application_id={:?} application_name={:?}",
+                            object.id,
+                            object.props.as_ref().and_then(|p|p.get("application.id")),
+                            object.props.as_ref().and_then(|p|p.get("application.name")));
                     }
                 }
                 pw::types::ObjectType::Link => {
