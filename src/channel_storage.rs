@@ -21,6 +21,17 @@ pub enum StorageError {
     UnsafePath,
     TooLarge,
 }
+impl std::fmt::Display for StorageError {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+        match self {
+            StorageError::Io(e)=>write!(f,"state filesystem error: {e}"),
+            StorageError::Snapshot(e)=>write!(f,"invalid channel snapshot: {e:?}"),
+            StorageError::UnsafePath=>write!(f,"unsafe channel state path or permissions"),
+            StorageError::TooLarge=>write!(f,"channel snapshot too large"),
+        }
+    }
+}
+impl std::error::Error for StorageError {}
 impl From<io::Error> for StorageError {
     fn from(value:io::Error)->Self { Self::Io(value) }
 }
