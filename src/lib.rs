@@ -78,3 +78,6 @@ pub mod realtime_gain;
 
 /// Preallocated native per-channel Monitor/Stream audio state.
 pub mod channel_audio;
+
+/// Durable Rust channel registry snapshots (control/storage thread only).
+pub mod channel_storage;
