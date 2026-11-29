@@ -160,3 +160,6 @@ pub mod native_target;
 
 /// Link-level readback for verified native stream routing.
 pub mod link_state;
+
+/// Event-driven native channel graph reconciliation (no metadata writes).
+pub mod native_channel_plan;
