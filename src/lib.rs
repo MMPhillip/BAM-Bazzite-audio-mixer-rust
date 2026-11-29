@@ -66,3 +66,6 @@ pub mod channel_registry;
 
 /// Lock-free real PCM peak metering for native PipeWire processing.
 pub mod peak_meter;
+
+/// Declarative channel-to-PipeWire graph reconciliation; no I/O.
+pub mod routing;
