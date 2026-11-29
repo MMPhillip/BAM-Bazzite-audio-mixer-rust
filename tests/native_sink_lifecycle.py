@@ -218,7 +218,20 @@ def main(binary, observer_binary, stream_binary, router_binary):
                     raise AssertionError(pathlib.Path(route_log.name).read_text(errors="replace")[-3000:])
                 return (router.poll()==0 and link_exists(source_id,sink_id)
                         and not link_exists(source_id,second_id))
-            until(native_moved,seconds=25)
+            try:
+                until(native_moved,seconds=25)
+            except AssertionError as error:
+                route_log.flush()
+                details=pathlib.Path(route_log.name).read_text(errors="replace")
+                graph=snapshot() or []
+                links=[(o.get("info") or {}).get("props",{}) for o in graph
+                    if o.get("type")=="PipeWire:Interface:Link"]
+                metadata=[o.get("info",{}) for o in graph
+                    if o.get("type")=="PipeWire:Interface:Metadata"]
+                raise AssertionError(
+                    f"{error}; source={source_id}, dst1={sink_id}, dst2={second_id}; "
+                    f"router_exit={router.poll()}; router_log={details[-2500:]}; "
+                    f"links={links}; metadata={metadata}")
             route_log.flush()
             details=pathlib.Path(route_log.name).read_text(errors="replace")
             if "OK native-route-confirmed" not in details:
