@@ -3,7 +3,8 @@
 //! Never creates a persistent object; every sink is scoped to this client and
 //! explicitly released on normal shutdown. No external commands or Python.
 use std::collections::{BTreeMap,BTreeSet};
-use pipewire::{core::Core,node::Node,properties};
+use pipewire::{core::Core,node::Node};
+use pipewire::properties::properties;
 
 const LIMIT:usize=64;
 #[derive(Debug)]
