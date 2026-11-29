@@ -6,6 +6,7 @@ use crate::routing::RouteChange;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveStream {
     pub node_id: u32,
+    pub app_id: String,
     pub generation: u64,
     pub current_sink: Option<String>,
 }
@@ -105,7 +106,7 @@ mod tests {
     fn mock()->Mock {
         let mut b=Mock::default();
         b.sinks.insert("BAM_channel_1".into());
-        b.streams.insert(12,LiveStream{node_id:12,generation:4,current_sink:None});
+        b.streams.insert(12,LiveStream{node_id:12,app_id:"vlc".into(),generation:4,current_sink:None});
         b
     }
     #[test] fn verifies_provision_before_move() {
