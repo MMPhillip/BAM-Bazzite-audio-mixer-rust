@@ -417,9 +417,9 @@ fn rebuild(cards:&gtk::Box,ctx:&UiContext,parent:&gtk::ApplicationWindow){
         let hint=label("Até 8 canais","bam-add-hint");hint.set_xalign(0.5);
         content.append(&hint);
         add.set_child(Some(&content));
-        let context=ctx.clone();let cards=cards.clone();let window=parent.clone();
+        let context=ctx.clone();let cards_for_click=cards.clone();let window=parent.clone();
         add.connect_clicked(move |_|{
-            let context=context.clone();let cards=cards.clone();let win=window.clone();
+            let context=context.clone();let cards=cards_for_click.clone();let win=window.clone();
             let suggested=format!("Canal {}",context.data.borrow().registry.channels().count()+1);
             let dialog_parent=win.clone();
             prompt(&win,"Adicionar canal","Escolha o nome do novo canal.",&suggested,
