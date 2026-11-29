@@ -54,15 +54,21 @@ def main(binary):
         sink="BAM_channel_0000000000000001"
         try:
             pw=subprocess.Popen(["pipewire"],env=env,stdout=log,stderr=subprocess.STDOUT)
-            wp=subprocess.Popen(["wireplumber"],env=env,stdout=log,stderr=subprocess.STDOUT)
 
             def snapshot():
-                if pw.poll() is not None or wp.poll() is not None:
-                    raise AssertionError("isolated PipeWire/WirePlumber stopped")
+                if pw.poll() is not None or (wp is not None and wp.poll() is not None):
+                    log.flush()
+                    details=pathlib.Path(log.name).read_text(errors="replace")[-3000:]
+                    raise AssertionError("isolated PipeWire/WirePlumber stopped: " + details)
                 output=cmd(["pw-dump"],env)
                 if output.returncode:
                     return None
                 return json.loads(output.stdout)
+
+            # WirePlumber may exit if the isolated PipeWire daemon has not yet
+            # opened its socket. Start it only after the server answers.
+            until(snapshot)
+            wp=subprocess.Popen(["wireplumber"],env=env,stdout=log,stderr=subprocess.STDOUT)
             until(snapshot)
 
             def sink_nodes():
