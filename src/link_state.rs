@@ -35,6 +35,16 @@ impl LinkState {
         self.revision=self.revision.saturating_add(1);
         true
     }
+    /// A removed node invalidates ALL its link observations immediately.
+    /// The server may reuse its numeric ID before separate Link.remove events
+    /// arrive, so a new stream must never inherit old readback confirmation.
+    pub fn remove_node_links(&mut self,node_id:u32)->usize {
+        let before=self.links.len();
+        self.links.retain(|_,link|link.output_node!=node_id && link.input_node!=node_id);
+        let removed=before-self.links.len();
+        if removed>0 {self.revision=self.revision.saturating_add(1);}
+        removed
+    }
     /// Register only Audio/Sink nodes previously verified in the PipeWire
     /// registry. Caller must remove sink entry when its node disappears.
     pub fn observe_sink(&mut self,name:String,id:u32)->Result<(),ObserveError> {
@@ -110,6 +120,15 @@ mod tests {
         state.observe_sink("BAM_channel_0000000000000001".into(),20).unwrap();
         state.remove_sink(20);
         assert_eq!(state.observed_sink(10),Ok(None));
+    }
+    #[test] fn recycled_node_id_cannot_inherit_old_links(){
+        let mut state=LinkState::default();
+        state.observe_sink("BAM_channel_0000000000000001".into(),20).unwrap();
+        state.observe_link(Link{id:30,output_node:10,input_node:20});
+        assert!(state.confirms(10,"BAM_channel_0000000000000001"));
+        assert_eq!(state.remove_node_links(10),1);
+        assert!(!state.confirms(10,"BAM_channel_0000000000000001"));
+        assert!(!state.has_output_links(10));
     }
     #[test] fn duplicate_node_names_rejected(){
         let mut state=LinkState::default();
