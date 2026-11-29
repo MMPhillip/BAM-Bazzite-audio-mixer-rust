@@ -52,3 +52,8 @@ required-features = ["native"]
 name = "bam-native-sink-smoke"
 path = "src/bin/native_sink_smoke.rs"
 required-features = ["native"]
+
+[[bin]]
+name = "bam-native-route-smoke"
+path = "src/bin/native_route_smoke.rs"
+required-features = ["native"]
