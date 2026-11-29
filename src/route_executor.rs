@@ -27,6 +27,9 @@ pub trait NativeRouting {
     /// Verify BAM ownership from current PipeWire registry, not merely a name.
     fn owns_sink(&mut self, name: &str) -> Result<bool, Self::Error>;
     fn stream(&mut self, id: u32) -> Result<Option<LiveStream>, Self::Error>;
+    /// Authoritative snapshot: all playback streams of the named app visible
+    /// in this PipeWire registry generation. The UI must never supply node IDs.
+    fn streams_for_app(&mut self, app: &str) -> Result<Vec<LiveStream>, Self::Error>;
     fn move_stream(&mut self, id: u32, destination: &str) -> Result<(), Self::Error>;
 }
 /// Execute in graph-control thread. A missing stream is an explicit failure,
@@ -93,6 +96,9 @@ mod tests {
         }
         fn stream(&mut self,id:u32)->Result<Option<LiveStream>,()> {
             Ok(self.streams.get(&id).cloned())
+        }
+        fn streams_for_app(&mut self,app:&str)->Result<Vec<LiveStream>,()> {
+            Ok(self.streams.values().filter(|s|s.app_id==app).cloned().collect())
         }
         fn move_stream(&mut self,id:u32,destination:&str)->Result<(),()> {
             self.calls.push(format!("move:{id}:{destination}"));
