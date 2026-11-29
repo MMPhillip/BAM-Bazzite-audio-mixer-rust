@@ -560,6 +560,9 @@ fn build_window(app:&gtk::Application,smoke:bool) {
         pending_save:Rc::new(RefCell::new(None)),
         feedback,
     };
+    // Persist the initial blank channels as soon as the GUI opens. Also lets
+    // headless smoke runs validate the exact same state that a user will edit.
+    ctx.save_now();
     rebuild(&cards,&ctx,&window);
     output.append(&output_row(&ctx,"MONITOR MIX",
         "Saída física • integração pendente","audio-headphones-symbolic",Fader::Monitor));
