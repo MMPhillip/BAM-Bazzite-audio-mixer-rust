@@ -56,7 +56,7 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
     let on_add=Rc::clone(&observer);
     let on_remove=Rc::clone(&observer);
     let bind_registry=Rc::clone(&registry);
-    let loop_add=Rc::clone(&mainloop);
+    let loop_add=mainloop.clone();
     let _listener=registry.add_listener_local()
         .global(move |object| {
             match object.type_ {
@@ -64,7 +64,7 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                     if object.props.as_ref().and_then(|p|p.get("metadata.name")) != Some("default") {
                         return;
                     }
-                    match bind_registry.bind::<pw::metadata::Metadata>(object) {
+                    match bind_registry.bind::<pw::metadata::Metadata,_>(object) {
                         Ok(metadata) => {
                             let mut state=on_add.borrow_mut();
                             state.metadata=Some(TargetMetadata::from_verified_default(metadata));
