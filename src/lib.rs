@@ -163,3 +163,6 @@ pub mod link_state;
 
 /// Event-driven native channel graph reconciliation (no metadata writes).
 pub mod native_channel_plan;
+
+/// Saved GTK4 channel/master settings, independent of live audio routing.
+pub mod ui_state;
