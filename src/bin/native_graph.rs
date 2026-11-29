@@ -22,8 +22,8 @@ fn classify(
 }
 fn run()->Result<(),Box<dyn std::error::Error>> {
     pw::init();
-    let mainloop=pw::main_loop::MainLoop::new(None)?;
-    let context=pw::context::Context::new(&mainloop)?;
+    let mainloop=pw::main_loop::MainLoopBox::new(None)?;
+    let context=pw::context::ContextBox::new(&mainloop.loop_(),None)?;
     let core=context.connect(None)?;
     let registry=core.get_registry()?;
     let state=Rc::new(RefCell::new(Engine::default()));
