@@ -98,7 +98,7 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                         && (
                             object.props.as_ref().and_then(|p|p.get("application.id"))==Some(APP)
                             || object.props.as_ref().and_then(|p|p.get("application.name"))
-                                ==Some("BAM isolated routing validation")
+                                ==Some(APP)
                         ) {
                         let mut state=on_add.borrow_mut();
                         if state.stream.is_some_and(|other|other!=object.id) {
