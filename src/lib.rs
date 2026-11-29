@@ -60,3 +60,6 @@ pub mod pulse;
 
 #[cfg(feature="pulse")]
 pub mod pulse_ipc;
+
+/// Native channel identity and application assignment.
+pub mod channel_registry;
