@@ -21,6 +21,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libpulse-dev pkg-config
       - name: Test native PipeWire modules and observer
         run: cargo test --all-targets --features native,pulse
+      - name: Verify Rust virtual sink creation and cleanup in isolated PipeWire
+        run: |
+          cargo build --features native --release --bin bam-native-sink-smoke
+          dbus-run-session -- python3 tests/native_sink_lifecycle.py ./target/release/bam-native-sink-smoke
       - name: Compile native routing diff unit tests
         run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
       - name: Run routing unit tests
