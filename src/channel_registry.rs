@@ -120,3 +120,147 @@ mod tests {
         assert_ne!(first,next);
     }
 }
+
+
+/// Versioned, bounded, text-safe persistence format. All user text is hex-encoded
+/// UTF-8 so tabs/newlines cannot inject extra records. The caller is responsible
+/// for atomic file replacement (write temp, fsync, rename) off the audio thread.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum SnapshotError {
+    TooLarge, InvalidHeader, InvalidRecord, InvalidUtf8,
+    InvalidIdentifier, DuplicateChannel, DuplicateApplication,
+    DuplicateTitle, InvalidNextId,
+}
+const MAX_SNAPSHOT_SIZE:usize=256*1024;
+fn hex_encode(text:&str)->String {
+    const HEX:&[u8;16]=b"0123456789abcdef";
+    let mut out=String::with_capacity(text.len()*2);
+    for byte in text.bytes() {
+        out.push(HEX[(byte>>4) as usize] as char);
+        out.push(HEX[(byte&15) as usize] as char);
+    }
+    out
+}
+fn hex_decode(s:&str)->Result<String,SnapshotError> {
+    fn nibble(b:u8)->Option<u8> {
+        match b {b'0'..=b'9'=>Some(b-b'0'),b'a'..=b'f'=>Some(b-b'a'+10),_=>None}
+    }
+    let bytes=s.as_bytes();
+    if bytes.len()%2!=0 || bytes.len()>256 {return Err(SnapshotError::InvalidRecord);}
+    let mut decoded=Vec::with_capacity(bytes.len()/2);
+    for pair in bytes.chunks_exact(2) {
+        decoded.push((nibble(pair[0]).ok_or(SnapshotError::InvalidRecord)?<<4)
+            | nibble(pair[1]).ok_or(SnapshotError::InvalidRecord)?);
+    }
+    String::from_utf8(decoded).map_err(|_|SnapshotError::InvalidUtf8)
+}
+impl Registry {
+    /// Export at a control-plane checkpoint, not from a PipeWire processing callback.
+    pub fn snapshot(&self)->String {
+        let mut output=format!("BAM-CHANNELS-1\t{}\n",self.next_id);
+        for channel in self.channels.values() {
+            output.push_str(&format!("C\t{}\t{}\n",channel.id,hex_encode(&channel.title)));
+            for app in &channel.applications {
+                output.push_str(&format!("A\t{}\t{}\n",channel.id,hex_encode(app)));
+            }
+        }
+        output
+    }
+    /// Parse fully before producing a new Registry: never mutates a working one
+    /// on corrupt files. Names/IDs are stable across restarts.
+    pub fn from_snapshot(content:&str)->Result<Self,SnapshotError> {
+        if content.len()>MAX_SNAPSHOT_SIZE {return Err(SnapshotError::TooLarge);}
+        let mut lines=content.lines();
+        let header=lines.next().ok_or(SnapshotError::InvalidHeader)?;
+        let (version,next_string)=header.split_once('\t').ok_or(SnapshotError::InvalidHeader)?;
+        if version!="BAM-CHANNELS-1" {return Err(SnapshotError::InvalidHeader);}
+        let next=next_string.parse::<u64>().map_err(|_|SnapshotError::InvalidNextId)?;
+        if next==0 {return Err(SnapshotError::InvalidNextId);}
+        let mut result=Registry::new();
+        let mut pending_apps=Vec::<(u64,String)>::new();
+        for line in lines {
+            let mut fields=line.split('\t');
+            let kind=fields.next().ok_or(SnapshotError::InvalidRecord)?;
+            let id=fields.next().ok_or(SnapshotError::InvalidRecord)?
+                .parse::<u64>().map_err(|_|SnapshotError::InvalidIdentifier)?;
+            let payload=fields.next().ok_or(SnapshotError::InvalidRecord)?;
+            if id==0 || fields.next().is_some() {return Err(SnapshotError::InvalidRecord);}
+            let decoded=hex_decode(payload)?;
+            match kind {
+                "C" => {
+                    if result.channels.len()>=MAX_CHANNELS {return Err(SnapshotError::TooLarge);}
+                    if decoded.trim().is_empty() || decoded.len()>128 ||
+                        decoded.chars().any(char::is_control) {return Err(SnapshotError::InvalidRecord);}
+                    if result.channels.values().any(|c|c.title.eq_ignore_ascii_case(&decoded)){
+                        return Err(SnapshotError::DuplicateTitle);
+                    }
+                    let channel=Channel {
+                        id, title:decoded, sink_name:sink_for(id),
+                        applications:BTreeSet::new(),
+                    };
+                    if result.channels.insert(id,channel).is_some() {
+                        return Err(SnapshotError::DuplicateChannel);
+                    }
+                },
+                "A" => {
+                    if !valid_app(&decoded) {return Err(SnapshotError::InvalidRecord);}
+                    pending_apps.push((id,decoded));
+                },
+                _ => return Err(SnapshotError::InvalidRecord),
+            }
+        }
+        for (id,app) in pending_apps {
+            if !result.channels.contains_key(&id) {return Err(SnapshotError::InvalidIdentifier);}
+            if result.app_owner.contains_key(&app) {return Err(SnapshotError::DuplicateApplication);}
+            result.app_owner.insert(app.clone(),id);
+            result.channels.get_mut(&id).unwrap().applications.insert(app);
+        }
+        if result.channels.keys().next_back().is_some_and(|id|next<=*id) {
+            return Err(SnapshotError::InvalidNextId);
+        }
+        result.next_id=next;
+        if !result.verify() {return Err(SnapshotError::InvalidRecord);}
+        Ok(result)
+    }
+}
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    #[test]
+    fn roundtrip_preserves_ids_unicode_names_and_multi_app() {
+        let mut original=Registry::new();
+        let a=original.create("Música ♫").unwrap();
+        let b=original.create("Navegador").unwrap();
+        original.assign(a,"vlc").unwrap();
+        original.assign(a,"spotify").unwrap();
+        original.assign(b,"zen").unwrap();
+        let persisted=original.snapshot();
+        let mut restored=Registry::from_snapshot(&persisted).unwrap();
+        assert_eq!(persisted,restored.snapshot());
+        assert_eq!(restored.owner("spotify"),Some(a));
+        assert_eq!(restored.channel(a).unwrap().sink_name,sink_for(a));
+        let next=restored.create("Sistema").unwrap();
+        assert!(next>b);
+    }
+    #[test]
+    fn corrupted_snapshot_never_applies_partially() {
+        let mut r=Registry::new();
+        let id=r.create("Música").unwrap();
+        let snapshot=r.snapshot();
+        assert!(Registry::from_snapshot(&(snapshot+"A\t999\t766c63\n")).is_err());
+        assert_eq!(r.channel(id).unwrap().title,"Música");
+    }
+    #[test]
+    fn duplicate_app_is_rejected() {
+        let text="BAM-CHANNELS-1\t3\nC\t1\t4f6e65\nC\t2\t54776f\nA\t1\t766c63\nA\t2\t766c63\n";
+        assert!(matches!(Registry::from_snapshot(text),Err(SnapshotError::DuplicateApplication)));
+    }
+    #[test]
+    fn old_id_is_never_reused_after_restart() {
+        let mut r=Registry::new();
+        let a=r.create("Music").unwrap();
+        r.delete_empty(a).unwrap();
+        let mut loaded=Registry::from_snapshot(&r.snapshot()).unwrap();
+        assert!(loaded.create("System").unwrap()>a);
+    }
+}
