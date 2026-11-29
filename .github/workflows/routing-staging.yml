@@ -1,0 +1,19 @@
+name: BAM Rust Routing Staging
+
+on:
+  push:
+    branches: [dev/rust-channel-routing]
+  pull_request:
+    paths:
+      - "staging/**"
+      - ".github/workflows/routing-staging.yml"
+
+jobs:
+  routing-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native routing diff unit tests
+        run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
+      - name: Run routing unit tests
+        run: /tmp/bam-routing-tests
