@@ -51,11 +51,11 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
     let mainloop=pw::main_loop::MainLoopRc::new(None)?;
     let context=pw::context::ContextRc::new(&mainloop,None)?;
     let core=context.connect_rc(None)?;
-    let registry=Rc::new(core.get_registry()?);
+    let registry=core.get_registry_rc()?;
     let observer=Rc::new(RefCell::new(Observer::default()));
     let on_add=Rc::clone(&observer);
     let on_remove=Rc::clone(&observer);
-    let bind_registry=Rc::clone(&registry);
+    let bind_registry=registry.clone();
     let loop_add=mainloop.clone();
     let _listener=registry.add_listener_local()
         .global(move |object| {
