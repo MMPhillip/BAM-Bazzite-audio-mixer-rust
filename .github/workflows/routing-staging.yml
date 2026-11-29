@@ -24,7 +24,8 @@ jobs:
       - name: Verify Rust virtual sink creation and cleanup in isolated PipeWire
         run: |
           cargo build --features native --release --bin bam-native-sink-smoke --bin bam-native-graph
-          dbus-run-session -- python3 tests/native_sink_lifecycle.py ./target/release/bam-native-sink-smoke ./target/release/bam-native-graph
+          cc -std=gnu11 -Wall -Wextra -Werror tests/native_target_stream.c -o /tmp/bam-native-target-stream $(pkg-config --cflags --libs libpipewire-0.3)
+          dbus-run-session -- python3 tests/native_sink_lifecycle.py ./target/release/bam-native-sink-smoke ./target/release/bam-native-graph /tmp/bam-native-target-stream
       - name: Compile native routing diff unit tests
         run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
       - name: Run routing unit tests
