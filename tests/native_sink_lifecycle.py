@@ -140,15 +140,17 @@ def main(binary, observer_binary, stream_binary):
                     except (TypeError,ValueError):
                         continue
                     if output in stream_ids and destination==sink_id:
-                        return output
+                        return (output,obj["id"])
                 return None
-            connected=until(connected_to_sink,seconds=25)
+            connected,link_id=until(connected_to_sink,seconds=25)
             print(f"PASS: independent PipeWire graph confirms playback node {connected} linked to BAM sink {sink_id}")
             until(lambda: observed("link-observed id=") and
                 observed(f"output={connected} input={sink_id}"))
             print("PASS: Rust graph observer registered the actual playback-to-channel link")
 
             stop(target_stream);target_stream=None
+            until(lambda: observed(f"link-removed id={link_id}"))
+            print("PASS: Rust graph observer invalidates links when playback ends")
             stop(producer);producer=None
             until(lambda: [] if sink_nodes() else True)
             print("PASS: sink disappeared when its creating Rust client exited")
