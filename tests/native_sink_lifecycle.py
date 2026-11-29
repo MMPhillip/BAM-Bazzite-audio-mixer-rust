@@ -38,7 +38,7 @@ def until(action, seconds=20):
     raise AssertionError(f"timed out: {latest!r}")
 
 
-def main(binary, observer_binary, stream_binary):
+def main(binary, observer_binary, stream_binary, router_binary):
     with tempfile.TemporaryDirectory(prefix="bam-native-sinks-") as root:
         runtime=pathlib.Path(root)/"run"
         runtime.mkdir(mode=0o700)
@@ -51,7 +51,8 @@ def main(binary, observer_binary, stream_binary):
         })
         log=open(pathlib.Path(root)/"servers.log","ab",buffering=0)
         observerlog=open(pathlib.Path(root)/"graph.log","ab",buffering=0)
-        pw=wp=producer=observer=target_stream=None
+        route_log=open(pathlib.Path(root)/"native-route.log","ab",buffering=0)
+        pw=wp=producer=observer=target_stream=router=None
         def observed(text):
             observerlog.flush()
             return text in pathlib.Path(observerlog.name).read_text(errors="replace")
@@ -92,7 +93,7 @@ def main(binary, observer_binary, stream_binary):
             observer=subprocess.Popen([observer_binary],env=env,
                 stdout=observerlog,stderr=subprocess.STDOUT)
             until(lambda: observed("BAM native graph observer: read-only"))
-            producer=subprocess.Popen([binary],env=env,stdout=log,stderr=subprocess.STDOUT)
+            producer=subprocess.Popen([binary,"--route-demo"],env=env,stdout=log,stderr=subprocess.STDOUT)
             def provisioned():
                 if producer.poll() is not None:
                     raise AssertionError(f"native sink smoke process exited: {producer.returncode}")
@@ -151,18 +152,82 @@ def main(binary, observer_binary, stream_binary):
             stop(target_stream);target_stream=None
             until(lambda: observed(f"link-removed id={link_id}"))
             print("PASS: Rust graph observer invalidates links when playback ends")
+
+            # New stream initially plays to channel 2, with a real Link.
+            # A separate Rust client must bind WirePlumber's "default"
+            # metadata, request channel 1, then independently confirm a Link.
+            secondary="BAM_channel_0000000000000002"
+            def second_sink():
+                graph=snapshot()
+                if graph is None:
+                    return None
+                return next((obj["id"] for obj in graph
+                    if (obj.get("info") or {}).get("props",{}).get("node.name")
+                       == secondary),None)
+            second_id=until(second_sink)
+            target_stream=subprocess.Popen([stream_binary,"2"],env=env,
+                stdout=log,stderr=subprocess.STDOUT)
+
+            def stream_nodes():
+                graph=snapshot()
+                if graph is None:return []
+                return [obj["id"] for obj in graph
+                    if (obj.get("info") or {}).get("props",{}).get("node.name")
+                       == "bam-ci-target-stream"]
+
+            def link_exists(source,destination):
+                graph=snapshot()
+                if graph is None:return False
+                for obj in graph:
+                    if obj.get("type")!="PipeWire:Interface:Link":
+                        continue
+                    props=(obj.get("info") or {}).get("props") or {}
+                    try:
+                        src=int(props.get("link.output.node",-1))
+                        dst=int(props.get("link.input.node",-1))
+                    except (TypeError,ValueError):continue
+                    if src==source and dst==destination:
+                        return True
+                return False
+
+            def initial_route():
+                if target_stream.poll() is not None:
+                    raise AssertionError("second target stream exited")
+                nodes=stream_nodes()
+                if len(nodes)!=1:return None
+                return nodes[0] if link_exists(nodes[0],second_id) else None
+            source_id=until(initial_route,seconds=25)
+            print("PASS: playback started on channel 2 before native reassignment")
+
+            router=subprocess.Popen([router_binary],env=env,
+                stdout=route_log,stderr=subprocess.STDOUT)
+            def native_moved():
+                if router.poll() is not None and router.returncode!=0:
+                    route_log.flush()
+                    raise AssertionError(pathlib.Path(route_log.name).read_text(errors="replace")[-3000:])
+                return (router.poll()==0 and link_exists(source_id,sink_id)
+                        and not link_exists(source_id,second_id))
+            until(native_moved,seconds=25)
+            route_log.flush()
+            details=pathlib.Path(route_log.name).read_text(errors="replace")
+            if "OK native-route-confirmed" not in details:
+                raise AssertionError("Rust route command did not confirm server links: "+details)
+            print("PASS: Rust metadata routing moved active application from channel 2 to channel 1")
+            stop(router);router=None
+            stop(target_stream);target_stream=None
             stop(producer);producer=None
             until(lambda: [] if sink_nodes() else True)
             print("PASS: sink disappeared when its creating Rust client exited")
             until(lambda: observed("bam-sink-removed id="))
             print("PASS: Rust graph observer invalidated disappearing sink")
         finally:
-            stop(target_stream);stop(producer);stop(observer);stop(wp);stop(pw)
+            stop(router);stop(target_stream);stop(producer);stop(observer);stop(wp);stop(pw)
             observerlog.close()
+            route_log.close()
             log.close()
 
 
 if __name__=="__main__":
-    if len(sys.argv)!=4:
-        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke> <native-graph> <native-target-stream>")
-    main(sys.argv[1],sys.argv[2],sys.argv[3])
+    if len(sys.argv)!=5:
+        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke> <native-graph> <native-target-stream> <native-route-smoke>")
+    main(sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4])
