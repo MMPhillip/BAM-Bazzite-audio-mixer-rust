@@ -136,6 +136,7 @@ mod tests {
         assert_eq!(intent.destination,"BAM_channel_0000000000000001");
         assert!(c.mark_submitted(intent));
         assert!(c.reconcile().is_empty());
+        c.link_removed(89);
         c.observe_link(Link{id:90,output_node:42,input_node:20});
         assert!(c.reconcile().is_empty());
         assert!(c.verified(42));
@@ -180,6 +181,8 @@ mod tests {
         let old=c.reconcile().pop().unwrap();
         c.mark_submitted(old.clone());
         c.observe_stream(ObservedStream{node_id:42,generation:2,application:"zen".into()});
+        c.link_removed(89);
+        c.observe_link(Link{id:90,output_node:42,input_node:20});
         assert!(!c.mark_submitted(old));
         assert_eq!(c.reconcile()[0].destination,"BAM_channel_0000000000000002");
     }
@@ -195,6 +198,7 @@ mod tests {
         c.observe_link(Link{id:89,output_node:42,input_node:21});
         let intent=c.reconcile().pop().unwrap();
         c.mark_submitted(intent.clone());
+        c.link_removed(89);
         c.observe_link(Link{id:90,output_node:42,input_node:20});
         c.reconcile();
         assert!(c.verified(42));
