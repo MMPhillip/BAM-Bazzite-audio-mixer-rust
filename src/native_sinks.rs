@@ -3,7 +3,7 @@
 //! Never creates a persistent object; every sink is scoped to this client and
 //! explicitly released on normal shutdown. No external commands or Python.
 use std::collections::{BTreeMap,BTreeSet};
-use pipewire::{core::Core,node::Node};
+use pipewire::{core::CoreBox,node::Node};
 use pipewire::properties::properties;
 
 const LIMIT:usize=64;
@@ -14,10 +14,10 @@ pub enum SinkError {
 }
 /// An adapter-created proxy is retained for the full lifetime of its sink.
 /// This type is deliberately neither Send nor Sync, just like PipeWire Core.
-pub struct NativeSinks {
+pub struct NativeSinks<'a> {
     // Proxies drop before the Core that created them.
     nodes:BTreeMap<u64,(String,Node)>,
-    core:Core,
+    core:CoreBox<'a>,
 }
 fn valid_name(value:&str)->bool {
     value.starts_with("BAM_channel_") && value.len()<=96 &&
@@ -26,8 +26,8 @@ fn valid_name(value:&str)->bool {
 fn valid_description(value:&str)->bool {
     !value.trim().is_empty() && value.len()<=128 && !value.chars().any(char::is_control)
 }
-impl NativeSinks {
-    pub fn new(core:Core)->Self { Self {nodes:BTreeMap::new(),core} }
+impl<'a> NativeSinks<'a> {
+    pub fn new(core:CoreBox<'a>)->Self { Self {nodes:BTreeMap::new(),core} }
     pub fn has_local_proxy(&self,id:u64)->bool {self.nodes.contains_key(&id)}
     /// Issues a PipeWire create request and holds the returned proxy.
     /// IMPORTANT: this alone is NOT proof the server created the sink:
