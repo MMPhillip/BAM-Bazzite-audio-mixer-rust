@@ -61,6 +61,8 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
         .global(move |object| {
             match object.type_ {
                 pw::types::ObjectType::Metadata => {
+                    eprintln!("BAM route metadata id={} name={:?} props={:?}",
+                        object.id,object.props.as_ref().and_then(|p|p.get("metadata.name")),object.props);
                     if object.props.as_ref().and_then(|p|p.get("metadata.name")) != Some("default") {
                         return;
                     }
@@ -84,6 +86,7 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                             return;
                         }
                         state.sink=Some(object.id);
+                        eprintln!("BAM route destination observed sink={}",object.id);
                         if let Err(error)=state.links.observe_sink(SINK.to_owned(),object.id) {
                             state.conflicting_sink=true;
                             eprintln!("ERR ambiguous BAM sink: {error:?}");
@@ -100,6 +103,7 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
                             return;
                         }
                         state.stream=Some(object.id);
+                        eprintln!("BAM route source observed stream={}",object.id);
                         state.request();
                     }
                 }
