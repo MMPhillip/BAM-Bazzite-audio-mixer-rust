@@ -173,7 +173,7 @@ def main(binary, observer_binary, stream_binary, router_binary):
                 if graph is None:return []
                 return [obj["id"] for obj in graph
                     if (obj.get("info") or {}).get("props",{}).get("node.name")
-                       == "bam-ci-target-stream"]
+                       == "bam-ci-secondary-stream"]
 
             def link_exists(source,destination):
                 graph=snapshot()
@@ -196,7 +196,17 @@ def main(binary, observer_binary, stream_binary, router_binary):
                 nodes=stream_nodes()
                 if len(nodes)!=1:return None
                 return nodes[0] if link_exists(nodes[0],second_id) else None
-            source_id=until(initial_route,seconds=25)
+            try:
+                source_id=until(initial_route,seconds=25)
+            except AssertionError as error:
+                graph=snapshot() or []
+                nodes=[(o.get("id"),(o.get("info") or {}).get("props",{}).get("node.name"))
+                    for o in graph if o.get("type")=="PipeWire:Interface:Node"]
+                links=[(o.get("info") or {}).get("props",{}) for o in graph
+                    if o.get("type")=="PipeWire:Interface:Link"]
+                log.flush()
+                excerpt=pathlib.Path(log.name).read_text(errors="replace")[-3000:]
+                raise AssertionError(f"{error}; nodes={nodes}; links={links}; server={excerpt}")
             print("PASS: playback started on channel 2 before native reassignment")
 
             router=subprocess.Popen([router_binary],env=env,
