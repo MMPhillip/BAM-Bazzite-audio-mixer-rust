@@ -203,6 +203,7 @@ mod tests {
         c.reconcile();
         assert!(c.verified(42));
         c.link_removed(90);
+        c.observe_link(Link{id:91,output_node:42,input_node:21});
         assert_eq!(c.reconcile(),vec![intent]);
     }
 }
