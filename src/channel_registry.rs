@@ -20,7 +20,7 @@ pub enum RegistryError {
     InvalidSink, Capacity,
 }
 const MAX_CHANNELS:usize=64;
-fn valid_app(app:&str)->bool {
+pub(crate) fn is_valid_app(app:&str)->bool {
     !app.is_empty() && app.len()<=128 && app.bytes().all(|x|x.is_ascii_alphanumeric()||matches!(x,b'_'|b'-'|b'.'))
 }
 fn sink_for(id:u64)->String { format!("BAM_channel_{id:016x}") }
@@ -52,7 +52,7 @@ impl Registry {
     /// Transfer ownership atomically. Runtime graph transition is done separately
     /// after the new sink is confirmed ready.
     pub fn assign(&mut self,id:u64,app:&str)->Result<Option<u64>,RegistryError> {
-        if !valid_app(app) {return Err(RegistryError::InvalidApp);}
+        if !is_valid_app(app) {return Err(RegistryError::InvalidApp);}
         if !self.channels.contains_key(&id) {return Err(RegistryError::NoSuchChannel);}
         let old=self.app_owner.get(app).copied();
         if old==Some(id) {return Ok(old);}
@@ -64,7 +64,7 @@ impl Registry {
         Ok(old)
     }
     pub fn unassign(&mut self,app:&str)->Result<Option<u64>,RegistryError> {
-        if !valid_app(app) {return Err(RegistryError::InvalidApp);}
+        if !is_valid_app(app) {return Err(RegistryError::InvalidApp);}
         let old=self.app_owner.remove(app);
         if let Some(id)=old {if let Some(channel)=self.channels.get_mut(&id){channel.applications.remove(app);}}
         Ok(old)
@@ -203,7 +203,7 @@ impl Registry {
                     }
                 },
                 "A" => {
-                    if !valid_app(&decoded) {return Err(SnapshotError::InvalidRecord);}
+                    if !is_valid_app(&decoded) {return Err(SnapshotError::InvalidRecord);}
                     pending_apps.push((id,decoded));
                 },
                 _ => return Err(SnapshotError::InvalidRecord),
