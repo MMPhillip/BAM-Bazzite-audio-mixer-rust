@@ -15,8 +15,9 @@ pub enum SinkError {
 /// An adapter-created proxy is retained for the full lifetime of its sink.
 /// This type is deliberately neither Send nor Sync, just like PipeWire Core.
 pub struct NativeSinks {
-    core:Core,
+    // Proxies drop before the Core that created them.
     nodes:BTreeMap<u64,(String,Node)>,
+    core:Core,
 }
 fn valid_name(value:&str)->bool {
     value.starts_with("BAM_channel_") && value.len()<=96 &&
@@ -26,14 +27,16 @@ fn valid_description(value:&str)->bool {
     !value.trim().is_empty() && value.len()<=128 && !value.chars().any(char::is_control)
 }
 impl NativeSinks {
-    pub fn new(core:Core)->Self { Self {core,nodes:BTreeMap::new()} }
+    pub fn new(core:Core)->Self { Self {nodes:BTreeMap::new(),core} }
     pub fn has_local_proxy(&self,id:u64)->bool {self.nodes.contains_key(&id)}
     /// Issues a PipeWire create request and holds the returned proxy.
     /// IMPORTANT: this alone is NOT proof the server created the sink:
     /// a registry observer must confirm node.name, media.class and session
     /// ownership before a routing executor may move application streams.
     pub fn create_pending(&mut self,id:u64,sink_name:&str,display_name:&str)->Result<(),SinkError> {
-        if id==0 || !valid_name(sink_name) {return Err(SinkError::InvalidName);}
+        if id==0 || !valid_name(sink_name) || sink_name!=format!("BAM_channel_{id:016x}") {
+            return Err(SinkError::InvalidName);
+        }
         if !valid_description(display_name) {return Err(SinkError::InvalidDescription);}
         if self.nodes.len()>=LIMIT {return Err(SinkError::Capacity);}
         if self.nodes.contains_key(&id){return Err(SinkError::DuplicateId);}
