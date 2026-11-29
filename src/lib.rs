@@ -72,3 +72,6 @@ pub mod routing;
 
 /// Verified routing executor contract; live backend adapter remains pending.
 pub mod route_executor;
+
+/// Native lock-free fader targets for per-channel Monitor/Stream buses.
+pub mod realtime_gain;
