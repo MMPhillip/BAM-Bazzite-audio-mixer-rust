@@ -92,3 +92,6 @@ pub mod native_sinks;
 /// Direct PipeWire metadata routing hints, verified asynchronously by graph observation.
 #[cfg(feature = "native")]
 pub mod native_target;
+
+/// Link-level readback for verified native stream routing.
+pub mod link_state;
