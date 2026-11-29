@@ -11,6 +11,10 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
     let mut sinks=NativeSinks::new(core);
     sinks.create_pending(1,"BAM_channel_0000000000000001","Música")
         .map_err(|err| format!("native sink provisioning failed: {err:?}"))?;
+    if std::env::args().skip(1).any(|arg|arg=="--route-demo") {
+        sinks.create_pending(2,"BAM_channel_0000000000000002","Origem inicial")
+            .map_err(|err| format!("second sink provisioning failed: {err:?}"))?;
+    }
     println!("BAM sink request issued; inspect server graph to confirm");
     mainloop.run();
     Ok(())
