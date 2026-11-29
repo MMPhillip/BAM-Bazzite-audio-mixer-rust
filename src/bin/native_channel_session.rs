@@ -92,16 +92,34 @@ impl LiveSession {
 }
 fn run()->Result<(),Box<dyn std::error::Error>> {
     let args:Vec<String>=std::env::args().skip(1).collect();
-    if args.len()!=3 || args[0]!="--staging-only" || args[1]!="--state-dir" {
-        return Err("Usage: bam-native-channel-session --staging-only --state-dir <private-dir>".into());
+    if args.len()!=3 || args[1]!="--state-dir"
+        || (args[0]!="--staging-only" && args[0]!="--experimental-user-session") {
+        return Err("Usage: bam-native-channel-session [--staging-only|--experimental-user-session] --state-dir <private-dir>".into());
     }
-    let runtime=std::env::var("PIPEWIRE_RUNTIME_DIR")?;
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("Refusing to access desktop PipeWire as root".into());
+    }
     let xdg=std::env::var("XDG_RUNTIME_DIR")?;
-    // There must be explicit, separate private PipeWire sockets. Never connect
-    // to the normal user session by accident, including with a copied command.
-    if std::env::var("BAM_NATIVE_STAGING_ONLY").ok().as_deref()!=Some("1")
-        || runtime!=xdg || !runtime.contains("bam-native-") {
-        return Err("Refusing non-isolated PipeWire: staging guard failed".into());
+    if args[0]=="--staging-only" {
+        let runtime=std::env::var("PIPEWIRE_RUNTIME_DIR")?;
+        // The CI-only mode is pinned to private PipeWire socket paths.
+        if std::env::var("BAM_NATIVE_STAGING_ONLY").ok().as_deref()!=Some("1")
+            || runtime!=xdg || !runtime.contains("bam-native-") {
+            return Err("Refusing non-isolated PipeWire: staging guard failed".into());
+        }
+    } else {
+        // Real-session alpha requires a second, conspicuous opt-in.
+        // No system service installation or device-default change is used.
+        // WARNING: existing apps listed in the snapshot may be rerouted to
+        // silent virtual sinks; use only with the provided alpha launcher.
+        if std::env::var("BAM_NATIVE_EXPERIMENTAL_USER_SESSION").ok().as_deref()
+                !=Some("I_ACCEPT_TEMPORARY_AUDIO_ROUTING")
+            || std::env::var_os("PIPEWIRE_RUNTIME_DIR").is_some_and(|path|
+                path!=std::ffi::OsStr::new(&xdg))
+            || std::env::var("PIPEWIRE_REMOTE").ok().as_deref().is_some_and(|remote|
+                remote!="pipewire-0") {
+            return Err("Refusing real PipeWire session without explicit alpha opt-in".into());
+        }
     }
     let state_dir=PathBuf::from(&args[2]);
     let registry=ChannelStore::new(&state_dir).load()?
@@ -195,8 +213,8 @@ fn run()->Result<(),Box<dyn std::error::Error>> {
         })
         .global_remove(move |id|on_remove.borrow_mut().remove(id))
         .register();
-    eprintln!("BAM native channel session armed: {} virtual outputs, staging-only",
-        sinks.local_channel_ids().len());
+    eprintln!("BAM native channel session armed: {} outputs, mode={}",
+        sinks.local_channel_ids().len(),args[0]);
     mainloop.run();
     Ok(())
 }
