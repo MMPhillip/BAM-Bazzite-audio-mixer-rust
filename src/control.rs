@@ -40,7 +40,7 @@ impl Mailbox {
 pub fn apply(m:&mut Mixer, cmd:Command)->bool {
     match cmd {
         Command::Add(id,name)=>m.add(id,Channel::new(name)),
-        Command::Remove(id)=>{ let exists=m.channels.contains_key(&id); m.remove(id); exists },
+        Command::Remove(id)=>m.remove(id),
         Command::Assign(id,app)=>m.assign(id,app),
         Command::Gain(id,bus,v)=>{ let ok=m.queue_gain(id,bus,v); m.flush(); ok },
         Command::Mute(id,bus,v)=>{ let exists=m.channels.contains_key(&id); m.mute(id,bus,v); exists },

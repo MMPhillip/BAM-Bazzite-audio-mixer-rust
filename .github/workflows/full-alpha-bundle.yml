@@ -1,0 +1,73 @@
+name: BAM Rust Full Alpha Bundle
+
+on:
+  push:
+    branches: [dev/rust-channel-routing]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "alpha/**"
+      - "ui/**"
+      - ".github/workflows/full-alpha-bundle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-alpha-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native Rust audio dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libpulse-dev libgtk-4-dev pkg-config xvfb imagemagick
+      - name: Test complete Rust crate and all executables
+        run: cargo test --all-targets --all-features
+      - name: Build ALL Rust executables in release mode
+        run: cargo build --release --all-features --bins
+      - name: Smoke test real GTK4 window on a virtual X display
+        run: |
+          mkdir -p /tmp/bam-gtk-ci-state
+          xvfb-run -a --server-args="-screen 0 1280x800x24" \
+            env XDG_STATE_HOME=/tmp/bam-gtk-ci-state ./target/release/bam-gtk --smoke-test
+          test -f /tmp/bam-gtk-ci-state/bam-rust-gtk-alpha/channels-v1.bam
+      - name: Assemble complete source and executable alpha bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=dist/bam-rust-alpha-full-linux-x86_64
+          mkdir -p "$OUT/bin" "$OUT/source"
+          for name in bam-daemon bam-discover bam-node-control bam-pulse-control bamctl bam-native-graph bam-native-sink-smoke bam-native-route-smoke bam-native-channel-session bam-gtk; do
+            test -x "target/release/$name"
+            install -m 755 "target/release/$name" "$OUT/bin/$name"
+          done
+          git archive HEAD | tar -xf - -C "$OUT/source"
+          install -m 755 alpha/iniciar-interface.sh "$OUT/iniciar-interface.sh"
+          install -m 755 alpha/iniciar-alpha.sh "$OUT/iniciar-alpha.sh"
+          install -m 644 alpha/LEIA-ME.md "$OUT/LEIA-ME.md"
+          install -m 644 alpha/GUI-TESTE.md "$OUT/GUI-TESTE.md"
+          bash -n "$OUT/iniciar-alpha.sh"
+          bash -n "$OUT/iniciar-interface.sh"
+          {
+            echo "BAM Rust Full Alpha — development snapshot"
+            echo "Git commit: $(git rev-parse HEAD)"
+            echo "Source branch: dev/rust-channel-routing"
+            echo "Build: cargo build --release --all-features --bins"
+            echo "Architecture: Linux x86_64 (Ubuntu 24.04 CI; target Bazzite compatibility must be tested)"
+            echo "GTK4 desktop app included: channel management and fader preferences; not wired to live DSP."
+          } > "$OUT/VERSAO.txt"
+          (cd "$OUT/bin" && sha256sum * > ../SHA256SUMS)
+          test -f "$OUT/source/Cargo.toml"
+          test -x "$OUT/bin/bam-native-channel-session"
+          test -x "$OUT/bin/bam-gtk"
+      - name: Upload full Rust alpha project
+        uses: actions/upload-artifact@v4
+        with:
+          name: bam-rust-alpha-full-linux-x86_64
+          path: dist/bam-rust-alpha-full-linux-x86_64/
+          retention-days: 30
+          if-no-files-found: error

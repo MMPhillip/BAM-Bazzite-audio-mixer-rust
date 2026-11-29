@@ -1,0 +1,36 @@
+name: BAM Rust Routing Staging
+
+on:
+  push:
+    branches: [dev/rust-channel-routing]
+  pull_request:
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "staging/**"
+      - ".github/workflows/routing-staging.yml"
+
+jobs:
+  routing-model:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test integrated native channel registry
+        run: cargo test --all-targets
+      - name: Install native PipeWire build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libpulse-dev pkg-config pipewire-bin wireplumber dbus
+      - name: Test native PipeWire modules and observer
+        run: cargo test --all-targets --features native,pulse
+      - name: Verify Rust virtual sink creation and cleanup in isolated PipeWire
+        run: |
+          cargo build --features native --release --bin bam-native-sink-smoke --bin bam-native-graph --bin bam-native-route-smoke
+          cc -std=gnu11 -Wall -Wextra -Werror tests/native_target_stream.c -o /tmp/bam-native-target-stream $(pkg-config --cflags --libs libpipewire-0.3)
+          dbus-run-session -- python3 tests/native_sink_lifecycle.py ./target/release/bam-native-sink-smoke ./target/release/bam-native-graph /tmp/bam-native-target-stream ./target/release/bam-native-route-smoke
+      - name: Verify persistent Rust channel session and app restart recovery
+        run: |
+          cargo build --features native --release --bin bam-native-channel-session
+          dbus-run-session -- python3 tests/native_service_lifecycle.py ./target/release/bam-native-channel-session /tmp/bam-native-target-stream
+      - name: Compile native routing diff unit tests
+        run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
+      - name: Run routing unit tests
+        run: /tmp/bam-routing-tests

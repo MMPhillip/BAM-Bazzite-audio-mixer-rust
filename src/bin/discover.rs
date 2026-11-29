@@ -4,8 +4,8 @@ use pipewire as pw;
 use std::{cell::RefCell, rc::Rc};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pw::init();
-    let mainloop = pw::main_loop::MainLoop::new(None)?;
-    let context = pw::context::Context::new(&mainloop)?;
+    let mainloop = pw::main_loop::MainLoopBox::new(None)?;
+    let context = pw::context::ContextBox::new(&mainloop.loop_(),None)?;
     let core = context.connect(None)?;
     let registry = core.get_registry()?;
     let graph = Rc::new(RefCell::new(Graph::default()));

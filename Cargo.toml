@@ -10,10 +10,13 @@ path = "src/lib.rs"
 default = []
 native = ["dep:pipewire"]
 pulse = []
+ui = ["dep:gtk4"]
+
 
 [dependencies]
-pipewire = { version = "0.8", optional = true }
+pipewire = { version = "0.10.1", optional = true }
 libc = "0.2"
+gtk4 = { version = "0.9", optional = true }
 
 [build-dependencies]
 cc = "1"
@@ -42,3 +45,28 @@ required-features = ["pulse"]
 name = "bamctl"
 path = "src/bin/bamctl.rs"
 required-features = ["pulse"]
+
+[[bin]]
+name = "bam-native-graph"
+path = "src/bin/native_graph.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-native-sink-smoke"
+path = "src/bin/native_sink_smoke.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-native-route-smoke"
+path = "src/bin/native_route_smoke.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-native-channel-session"
+path = "src/bin/native_channel_session.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "bam-gtk"
+path = "src/bin/gtk_ui.rs"
+required-features = ["ui"]

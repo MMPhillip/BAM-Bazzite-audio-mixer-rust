@@ -1,0 +1,63 @@
+/* Port of the approved BAM GNOME finish — originally GTK4 Python UI 0.9.8.
+ * Preserve approved channel dimensions, colors, semantics and icon placement.
+ * Rust UI is a functional layout/preferences test, NOT yet native DSP.
+ */
+window.bam-window {background:#1c1c1e;color:#f1f1f3;}
+.bam-top {background:#242426;border-bottom:1px solid #37373a;padding:5px 14px;}
+.bam-mark {background:#345a85;border:1px solid #5079a7;border-radius:8px;color:#fff;font-weight:800;font-size:17px;}
+.bam-title {color:#f7f7f8;font-weight:750;font-size:15px;}
+.bam-version {color:#a4a4aa;font-size:10px;}
+.bam-online {color:#68d6a0;font-size:12px;font-weight:600;}
+.bam-offline {color:#f49b94;font-size:12px;font-weight:600;}
+.bam-stage {background:#1c1c1e;padding:4px 14px 4px;}
+.bam-section-title {color:#d6d6dc;font-weight:700;font-size:12px;}
+.bam-subtle {color:#a2a2a8;font-size:11px;}
+.bam-channel {background:#303034;border:1px solid #45454a;border-radius:12px;padding:12px 11px;}
+.bam-channel:hover {background:#35353a;border-color:#63636c;}
+.bam-channel:focus-within {border-color:#7ab0f3;}
+.bam-channel-header {padding-bottom:5px;}
+.bam-app-label {color:#f5f5f7;font-size:12px;font-weight:700;}
+.bam-channel-apps {min-height:16px;}
+.bam-channel-app-icon {background:#41434a;border:1px solid #53555e;border-radius:5px;padding:0;}
+.bam-channel-app-icon:hover {background:#4b5160;border-color:#7894b8;}
+.bam-meter-track {background:#19191b;border:1px solid #424247;border-radius:3px;min-height:9px;}
+.bam-channel-level-db {font-size:9px;color:#a9dabc;min-width:40px;}
+.bam-meter-caption {font-size:9px;color:#adadb3;}
+.bam-status {color:#acacb2;font-size:10px;}
+.bam-status-warn {color:#f1c778;}
+.bam-fader-legend {color:#d0d0d6;font-size:10px;font-weight:700;}
+.bam-number {color:#f0f0f2;font-size:12px;font-weight:700;}
+scale.bam-fader trough {background:#1b1b1e;border-radius:4px;min-width:4px;border:1px solid #55555d;}
+scale.bam-fader highlight {background:#70aaf4;border-radius:4px;}
+scale.bam-fader slider {background:#e9edf5;border:1px solid #fff;border-radius:4px;}
+scale.bam-fader:hover slider {background:#fff;border-color:#91c3ff;}
+.bam-icon-button {background:transparent;border:1px solid transparent;border-radius:8px;padding:5px 3px;color:#d1d1d7;}
+.bam-icon-button:hover {background:#47474d;border-color:#5b5b64;color:#fff;}
+.bam-icon-button:checked {background:#315578;border-color:#5489bb;color:#c3e1ff;}
+.bam-stream-off {background:#523035;color:#ffd1d1;}
+.bam-small-button {background:#414147;color:#f1f1f4;border:1px solid #606069;border-radius:8px;padding:6px 11px;font-size:12px;}
+.bam-small-button:hover {background:#505059;border-color:#7a7a83;}
+.bam-add-card {background:#252529;border:1px dashed #686875;border-radius:12px;color:#e2e2e7;font-weight:600;font-size:13px;padding:10px;}
+.bam-add-card:hover {background:#313841;border-color:#7fb1f1;}
+.bam-add-title {color:#e6e6ea;font-size:13px;font-weight:700;}
+.bam-add-hint {color:#b3b3bc;font-size:11px;}
+.bam-add-plus {color:#89beff;font-size:36px;font-weight:300;}
+.bam-strip-scroll {background:transparent;}
+.bam-strip-scroll scrollbar.horizontal {background:#242428;}
+.bam-strip-scroll scrollbar.horizontal slider {background:#63636d;border-radius:8px;min-width:36px;}
+.bam-output-section {padding:4px 14px;background:#1c1c1e;}
+.bam-output-row {background:#303034;padding:5px 10px;border-radius:9px;border:1px solid #45454a;}
+.bam-output-icon {color:#c6d8ed;}
+.bam-output-name {color:#f0f0f4;font-size:11px;font-weight:700;}
+.bam-output-device {background:#242427;padding:2px 8px;border-radius:7px;color:#d7d7de;font-size:12px;}
+.bam-output-meter-db {color:#b4d8c4;font-size:10px;min-width:55px;}
+scale.bam-master-scale {min-width:105px;}
+scale.bam-master-scale highlight {background:#70aaf4;}
+scale.bam-master-scale slider {background:#e7eaf0;border:1px solid #fff;border-radius:8px;}
+.bam-master-value {font-size:11px;color:#f0f0f2;font-weight:700;min-width:35px;}
+.bam-foot {padding:5px 14px;background:#242426;border-top:1px solid #3a3a40;}
+.bam-foot-text {color:#b1b1b8;font-size:11px;}
+.bam-foot-error {color:#ffaaa2;}
+.bam-input {background:#232326;color:#f1f1f4;border:1px solid #676773;border-radius:8px;}
+.bam-input:focus {border-color:#81b6fc;}
+.bam-dialog-copy {color:#dfdfe6;font-size:13px;}
