@@ -172,7 +172,8 @@ def main(binary, observer_binary, stream_binary, router_binary):
                 graph=snapshot()
                 if graph is None:return []
                 return [obj["id"] for obj in graph
-                    if (obj.get("info") or {}).get("props",{}).get("node.name")
+                    if obj.get("type")=="PipeWire:Interface:Node"
+                    and (obj.get("info") or {}).get("props",{}).get("node.name")
                        == "bam-ci-secondary-stream"]
 
             def link_exists(source,destination):
