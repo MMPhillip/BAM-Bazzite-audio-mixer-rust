@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test integrated native channel registry
+        run: cargo test --all-targets
       - name: Compile native routing diff unit tests
         run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
       - name: Run routing unit tests
