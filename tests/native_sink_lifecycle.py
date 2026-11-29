@@ -38,7 +38,7 @@ def until(action, seconds=20):
     raise AssertionError(f"timed out: {latest!r}")
 
 
-def main(binary, observer_binary):
+def main(binary, observer_binary, stream_binary):
     with tempfile.TemporaryDirectory(prefix="bam-native-sinks-") as root:
         runtime=pathlib.Path(root)/"run"
         runtime.mkdir(mode=0o700)
@@ -51,7 +51,7 @@ def main(binary, observer_binary):
         })
         log=open(pathlib.Path(root)/"servers.log","ab",buffering=0)
         observerlog=open(pathlib.Path(root)/"graph.log","ab",buffering=0)
-        pw=wp=producer=observer=None
+        pw=wp=producer=observer=target_stream=None
         def observed(text):
             observerlog.flush()
             return text in pathlib.Path(observerlog.name).read_text(errors="replace")
@@ -111,18 +111,56 @@ def main(binary, observer_binary):
             until(lambda: observed("node-observed id=") and observed("BAM_channel_0000000000000001"))
             print("PASS: Rust graph observer received BAM sink registry event")
 
+            # Generate a new WirePlumber-managed playback stream with an
+            # explicit target.object hint. Only a genuine graph Link counts as
+            # a confirmed route; the metadata hint itself is not sufficient.
+            target_stream=subprocess.Popen([stream_binary],env=env,
+                stdout=log,stderr=subprocess.STDOUT)
+            sink_id=sink_nodes()[0][0]["id"]
+            def connected_to_sink():
+                if target_stream.poll() is not None:
+                    raise AssertionError("native target stream terminated")
+                graph=snapshot()
+                if graph is None:
+                    return None
+                stream_ids={
+                    obj["id"] for obj in graph
+                    if (obj.get("info") or {}).get("props",{}).get("node.name")
+                        == "bam-ci-target-stream"
+                }
+                if not stream_ids:
+                    return None
+                for obj in graph:
+                    if obj.get("type")!="PipeWire:Interface:Link":
+                        continue
+                    props=(obj.get("info") or {}).get("props") or {}
+                    try:
+                        output=int(props.get("link.output.node",-1))
+                        destination=int(props.get("link.input.node",-1))
+                    except (TypeError,ValueError):
+                        continue
+                    if output in stream_ids and destination==sink_id:
+                        return output
+                return None
+            connected=until(connected_to_sink,seconds=25)
+            print(f"PASS: independent PipeWire graph confirms playback node {connected} linked to BAM sink {sink_id}")
+            until(lambda: observed("link-observed id=") and
+                observed(f"output={connected} input={sink_id}"))
+            print("PASS: Rust graph observer registered the actual playback-to-channel link")
+
+            stop(target_stream);target_stream=None
             stop(producer);producer=None
             until(lambda: [] if sink_nodes() else True)
             print("PASS: sink disappeared when its creating Rust client exited")
             until(lambda: observed("bam-sink-removed id="))
             print("PASS: Rust graph observer invalidated disappearing sink")
         finally:
-            stop(producer);stop(observer);stop(wp);stop(pw)
+            stop(target_stream);stop(producer);stop(observer);stop(wp);stop(pw)
             observerlog.close()
             log.close()
 
 
 if __name__=="__main__":
-    if len(sys.argv)!=3:
-        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke> <native-graph>")
-    main(sys.argv[1],sys.argv[2])
+    if len(sys.argv)!=4:
+        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke> <native-graph> <native-target-stream>")
+    main(sys.argv[1],sys.argv[2],sys.argv[3])
