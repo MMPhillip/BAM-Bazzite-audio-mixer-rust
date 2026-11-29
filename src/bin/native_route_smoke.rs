@@ -10,7 +10,7 @@ use pipewire as pw;
 use std::{cell::RefCell,rc::Rc};
 
 const APP:&str="org.bam.Test";
-const STREAM:&str="bam-ci-target-stream";
+const STREAM:&str="bam-ci-secondary-stream";
 const SINK:&str="BAM_channel_0000000000000001";
 
 #[derive(Default)]
