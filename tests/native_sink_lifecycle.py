@@ -38,7 +38,7 @@ def until(action, seconds=20):
     raise AssertionError(f"timed out: {latest!r}")
 
 
-def main(binary):
+def main(binary, observer_binary):
     with tempfile.TemporaryDirectory(prefix="bam-native-sinks-") as root:
         runtime=pathlib.Path(root)/"run"
         runtime.mkdir(mode=0o700)
@@ -50,7 +50,11 @@ def main(binary):
             "DISABLE_RTKIT":"1",
         })
         log=open(pathlib.Path(root)/"servers.log","ab",buffering=0)
-        pw=wp=producer=None
+        observerlog=open(pathlib.Path(root)/"graph.log","ab",buffering=0)
+        pw=wp=producer=observer=None
+        def observed(text):
+            observerlog.flush()
+            return text in pathlib.Path(observerlog.name).read_text(errors="replace")
         sink="BAM_channel_0000000000000001"
         try:
             pw=subprocess.Popen(["pipewire"],env=env,stdout=log,stderr=subprocess.STDOUT)
@@ -83,6 +87,11 @@ def main(binary):
                         nodes.append((obj,props))
                 return nodes
 
+            # The real PipeWire registry observer is running before the
+            # sink is created. This verifies live events, not snapshots alone.
+            observer=subprocess.Popen([observer_binary],env=env,
+                stdout=observerlog,stderr=subprocess.STDOUT)
+            until(lambda: observed("BAM native graph observer: read-only"))
             producer=subprocess.Popen([binary],env=env,stdout=log,stderr=subprocess.STDOUT)
             def provisioned():
                 if producer.poll() is not None:
@@ -99,16 +108,21 @@ def main(binary):
             props=until(provisioned)
             assert "Música" in props.get("node.description",""), props
             print("PASS: Rust created a real, correctly named virtual PipeWire Audio/Sink")
+            until(lambda: observed("name=\\\"BAM_channel_0000000000000001\\\""))
+            print("PASS: Rust graph observer received BAM sink registry event")
 
             stop(producer);producer=None
             until(lambda: [] if sink_nodes() else True)
             print("PASS: sink disappeared when its creating Rust client exited")
+            until(lambda: observed("bam-sink-removed id="))
+            print("PASS: Rust graph observer invalidated disappearing sink")
         finally:
-            stop(producer);stop(wp);stop(pw)
+            stop(producer);stop(observer);stop(wp);stop(pw)
+            observerlog.close()
             log.close()
 
 
 if __name__=="__main__":
-    if len(sys.argv)!=2:
-        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke>")
-    main(sys.argv[1])
+    if len(sys.argv)!=3:
+        sys.exit("usage: native_sink_lifecycle.py <native-sink-smoke> <native-graph>")
+    main(sys.argv[1],sys.argv[2])
