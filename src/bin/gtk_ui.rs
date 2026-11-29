@@ -589,5 +589,6 @@ fn main() {
         .application_id("io.github.bam.AudioMixerRust")
         .build();
     app.connect_activate(move |app|build_window(app,smoke));
-    app.run();
+    // GApplication parses argv itself; omit our private --smoke-test flag.
+    app.run_with_args(&["bam-gtk"]);
 }
