@@ -15,6 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test integrated native channel registry
         run: cargo test --all-targets
+      - name: Install native PipeWire build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libpulse-dev pkg-config
+      - name: Test native PipeWire modules and observer
+        run: cargo test --all-targets --features native,pulse
       - name: Compile native routing diff unit tests
         run: rustc --edition=2021 --test staging/native-routing-diff.rs -o /tmp/bam-routing-tests
       - name: Run routing unit tests
