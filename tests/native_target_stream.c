@@ -32,7 +32,8 @@ int main(int argc,char **argv) {
             PW_KEY_MEDIA_TYPE, "Audio",
             PW_KEY_MEDIA_CATEGORY, "Playback",
             PW_KEY_MEDIA_ROLE, "Test",
-            PW_KEY_NODE_NAME, "bam-ci-target-stream",
+            PW_KEY_NODE_NAME, (argc > 1 && argv[1][0] == '2')
+                ? "bam-ci-secondary-stream" : "bam-ci-target-stream",
             PW_KEY_APP_NAME, "BAM isolated routing validation",
             "application.id", "org.bam.Test",
             "target.object", initial_target,
