@@ -21,14 +21,14 @@ pub struct NativeChannelPlan {
     registry:Registry,
     links:LinkState,
     streams:BTreeMap<u32,ObservedStream>,
-    owned_sinks:BTreeSet<String>,
+    owned_sinks:BTreeMap<String,u32>,
     submitted:BTreeMap<u32,RouteIntent>,
     confirmed:BTreeSet<u32>,
 }
 impl NativeChannelPlan {
     pub fn new(registry:Registry)->Self {
         Self {registry,links:LinkState::default(),streams:BTreeMap::new(),
-            owned_sinks:BTreeSet::new(),submitted:BTreeMap::new(),
+            owned_sinks:BTreeMap::new(),submitted:BTreeMap::new(),
             confirmed:BTreeSet::new()}
     }
     pub fn registry(&self)->&Registry {&self.registry}
@@ -40,7 +40,7 @@ impl NativeChannelPlan {
             return Err(ObserveError::DuplicateSinkName(name.to_string()));
         }
         self.links.observe_sink(name.to_string(),id)?;
-        self.owned_sinks.insert(name.to_string());
+        self.owned_sinks.insert(name.to_string(),id);
         Ok(())
     }
     /// Called on an authenticated Stream/Output/Audio registry event.
@@ -53,13 +53,9 @@ impl NativeChannelPlan {
     pub fn observe_link(&mut self,link:Link) { self.links.observe_link(link); }
     pub fn remove_global(&mut self,id:u32) {
         self.links.remove_link(id);
-        if self.links.remove_sink(id) {
-            self.owned_sinks.retain(|name|self.registry.channels().any(|c|
-                c.sink_name==*name && self.links.observed_sink(id).ok().flatten()==Some(name.as_str())));
-            // The graph no longer proves the ownership of a lost sink.
-            // Every known sink name must be re-observed before future hints.
-            self.owned_sinks.clear();
-        }
+        self.links.remove_sink(id);
+        // One virtual channel disappearing must not erase unrelated channels.
+        self.owned_sinks.retain(|_,observed_id|*observed_id!=id);
         self.streams.remove(&id);
         self.submitted.remove(&id);
         self.confirmed.remove(&id);
@@ -72,7 +68,7 @@ impl NativeChannelPlan {
         for stream in self.streams.values() {
             let Some(owner)=self.registry.owner(&stream.application) else {continue;};
             let Some(channel)=self.registry.channel(owner) else {continue;};
-            if !self.owned_sinks.contains(&channel.sink_name){continue;}
+            if !self.owned_sinks.contains_key(&channel.sink_name){continue;}
             let destination=&channel.sink_name;
             if self.links.confirms(stream.node_id,destination) {
                 self.confirmed.insert(stream.node_id);
@@ -103,7 +99,7 @@ impl NativeChannelPlan {
         if self.registry.owner(&stream.application)
             .and_then(|id|self.registry.channel(id))
             .is_none_or(|channel|channel.sink_name!=intent.destination) {return false;}
-        if !self.owned_sinks.contains(&intent.destination){return false;}
+        if !self.owned_sinks.contains_key(&intent.destination){return false;}
         self.submitted.insert(intent.node_id,intent);
         true
     }
