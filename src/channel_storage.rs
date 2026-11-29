@@ -34,7 +34,12 @@ impl ChannelStore {
         Self { root:root.as_ref().to_path_buf() }
     }
     fn ensure_directory(&self)->Result<(),StorageError> {
+        let existed=self.root.exists();
         fs::create_dir_all(&self.root)?;
+        if !existed {
+            #[cfg(unix)]
+            fs::set_permissions(&self.root,fs::Permissions::from_mode(0o700))?;
+        }
         let metadata=fs::symlink_metadata(&self.root)?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(StorageError::UnsafePath);
