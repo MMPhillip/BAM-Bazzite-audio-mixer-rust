@@ -84,3 +84,7 @@ pub mod channel_storage;
 
 /// Rust coordinator for transactional application assignment.
 pub mod channel_coordinator;
+
+/// Native, client-owned PipeWire virtual outputs (feature-gated).
+#[cfg(feature = "native")]
+pub mod native_sinks;
