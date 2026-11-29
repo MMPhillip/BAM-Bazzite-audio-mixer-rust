@@ -46,9 +46,6 @@ impl Observer {
         false
     }
 }
-fn props_get(obj:&pw::registry::GlobalObject<&pw::spa::utils::dict::DictRef>,key:&str)->Option<String> {
-    obj.props.as_ref().and_then(|p|p.get(key)).map(str::to_owned)
-}
 fn run()->Result<(),Box<dyn std::error::Error>> {
     pw::init();
     let mainloop=pw::main_loop::MainLoopRc::new(None)?;
