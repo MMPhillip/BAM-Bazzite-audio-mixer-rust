@@ -53,9 +53,14 @@ impl NativeChannelPlan {
     pub fn observe_link(&mut self,link:Link) { self.links.observe_link(link); }
     pub fn remove_global(&mut self,id:u32) {
         self.links.remove_link(id);
+        self.links.remove_node_links(id);
         self.links.remove_sink(id);
         // One virtual channel disappearing must not erase unrelated channels.
+        let missing:Vec<String>=self.owned_sinks.iter()
+            .filter(|(_,observed_id)|**observed_id==id)
+            .map(|(name,_)|name.clone()).collect();
         self.owned_sinks.retain(|_,observed_id|*observed_id!=id);
+        self.submitted.retain(|_,intent|!missing.contains(&intent.destination));
         self.streams.remove(&id);
         self.submitted.remove(&id);
         self.confirmed.remove(&id);
