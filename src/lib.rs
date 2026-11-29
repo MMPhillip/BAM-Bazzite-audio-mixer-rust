@@ -63,3 +63,6 @@ pub mod pulse_ipc;
 
 /// Native channel identity and application assignment.
 pub mod channel_registry;
+
+/// Lock-free real PCM peak metering for native PipeWire processing.
+pub mod peak_meter;
