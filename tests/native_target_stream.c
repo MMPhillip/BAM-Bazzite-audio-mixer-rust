@@ -22,6 +22,10 @@ int main(int argc,char **argv) {
     pw_init(&argc,&argv);
     struct pw_main_loop *loop=pw_main_loop_new(NULL);
     if (!loop) return 2;
+    const char *initial_target =
+        (argc > 1 && argv[1][0] == '2')
+        ? "BAM_channel_0000000000000002"
+        : "BAM_channel_0000000000000001";
     struct pw_stream *stream=pw_stream_new_simple(
         pw_main_loop_get_loop(loop), "BAM Rust Graph Test",
         pw_properties_new(
@@ -31,7 +35,7 @@ int main(int argc,char **argv) {
             PW_KEY_NODE_NAME, "bam-ci-target-stream",
             PW_KEY_APP_NAME, "BAM isolated routing validation",
             "application.id", "org.bam.Test",
-            "target.object", "BAM_channel_0000000000000001",
+            "target.object", initial_target,
             NULL),
         &events, NULL);
     if (!stream) return 3;
