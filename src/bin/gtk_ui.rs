@@ -260,11 +260,12 @@ fn build_card(
         let context=context.clone();
         let cards=cards_for_rename.clone();
         let window=window_for_rename.clone();
+        let dialog_parent=window.clone();
         prompt(&window,"Nome do canal","O título pertence ao usuário, não ao aplicativo.",
             &current_name,move |new_name|{
                 let result=context.data.borrow_mut().registry.rename(channel_id,&new_name);
                 match result {
-                    Ok(())=>{context.save_now();rebuild(&cards,&context,&window);},
+                    Ok(())=>{context.save_now();rebuild(&cards,&context,&dialog_parent);},
                     Err(error)=>context.error(format!("Nome inválido ou repetido: {error:?}")),
                 }
             });
@@ -370,11 +371,12 @@ fn build_card(
     associate.connect_clicked(move |_|{
         let context=context.clone();let cards=cards_for_app.clone();
         let win=win_for_app.clone();
+        let dialog_parent=win.clone();
         prompt(&win,"Associar aplicativo","Identificador do aplicativo (ex.: vlc, zen, discord). Um por vez.",
             "",move |app|{
                 let app=app.trim().to_string();
                 match context.data.borrow_mut().registry.assign(channel_id,&app) {
-                    Ok(_)=>{context.save_now();rebuild(&cards,&context,&win);},
+                    Ok(_)=>{context.save_now();rebuild(&cards,&context,&dialog_parent);},
                     Err(error)=>context.error(format!("Aplicativo inválido: {error:?}")),
                 }
             });
@@ -419,10 +421,11 @@ fn rebuild(cards:&gtk::Box,ctx:&UiContext,parent:&gtk::ApplicationWindow){
         add.connect_clicked(move |_|{
             let context=context.clone();let cards=cards.clone();let win=window.clone();
             let suggested=format!("Canal {}",context.data.borrow().registry.channels().count()+1);
+            let dialog_parent=win.clone();
             prompt(&win,"Adicionar canal","Escolha o nome do novo canal.",&suggested,
                 move |name|{
                     match context.data.borrow_mut().registry.create(&name){
-                        Ok(_)=>{context.save_now();rebuild(&cards,&context,&win);},
+                        Ok(_)=>{context.save_now();rebuild(&cards,&context,&dialog_parent);},
                         Err(e)=>context.error(format!("Não foi possível criar canal: {e:?}")),
                     }
                 });
@@ -459,6 +462,7 @@ fn output_row(ctx:&UiContext,title:&str,subtitle:&str,icon:&str,bus:Fader)->gtk:
     slider.set_tooltip_text(Some("Prévia do master: valor persistido, não altera o som nesta versão"));
     let value=label(&format!("{}%",(initial*100.).round() as i32),"bam-master-value");
     let ctx=ctx.clone();
+    let value_for_callback=value.clone();
     slider.connect_value_changed(move |scale|{
         let amount=(scale.value()/100.) as f32;
         if is_monitor {
@@ -466,7 +470,7 @@ fn output_row(ctx:&UiContext,title:&str,subtitle:&str,icon:&str,bus:Fader)->gtk:
         }else{
             ctx.data.borrow_mut().controls.master_stream=amount;
         }
-        value.set_text(&format!("{}%",(amount*100.).round() as i32));
+        value_for_callback.set_text(&format!("{}%",(amount*100.).round() as i32));
         ctx.save_later();
     });
     line.append(&slider);
