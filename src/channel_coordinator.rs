@@ -50,8 +50,7 @@ impl Coordinator {
     /// Registry ownership. For already assigned apps, this is an idempotent
     /// operation and no graph move is attempted.
     pub fn transfer<B:NativeRouting>(
-        &mut self, backend:&mut B,id:u64,app:&str,
-        live_streams:&[LiveStream]
+        &mut self, backend:&mut B,id:u64,app:&str
     )->Result<(),TransferError<B::Error>> {
         let channel=self.registry.channel(id).ok_or(
             TransferError::Registry(RegistryError::NoSuchChannel))?;
@@ -66,9 +65,12 @@ impl Coordinator {
             .map_err(|e|TransferError::Routing(ExecuteError::Backend(e)))? {
             return Err(TransferError::SinkNotReady);
         }
-        // Preflight every provided stream against a fresh backend observation.
-        // A caller-supplied node ID alone must never authorize moving an
-        // unrelated application. No mutation happens if any check fails.
+        // Take the full app inventory from the authoritative backend.
+        // The UI cannot inject/omit source node IDs.
+        let live_streams=backend.streams_for_app(app)
+            .map_err(|e|TransferError::Routing(ExecuteError::Backend(e)))?;
+        // Preflight every stream against a fresh backend observation.
+        // No mutation happens if any check fails.
         let mut ids=BTreeSet::new();
         for stream in live_streams {
             if !ids.insert(stream.node_id) {
@@ -115,6 +117,9 @@ mod tests {
         fn stream(&mut self,id:u32)->Result<Option<LiveStream>,()>{
             Ok(self.streams.get(&id).cloned())
         }
+        fn streams_for_app(&mut self,app:&str)->Result<Vec<LiveStream>,()>{
+            Ok(self.streams.values().filter(|s|s.app_id==app).cloned().collect())
+        }
         fn move_stream(&mut self,id:u32,destination:&str)->Result<(),()> {
             if !self.deny {self.streams.get_mut(&id).unwrap().current_sink=Some(destination.into());}
             Ok(())
@@ -132,24 +137,21 @@ mod tests {
         backend.sinks.insert(b.clone());
         let stream=LiveStream{node_id:42,app_id:"vlc".into(),generation:10,current_sink:None};
         backend.streams.insert(42,stream.clone());
-        coord.transfer(&mut backend,first,"vlc",&[stream]).unwrap();
+        coord.transfer(&mut backend,first,"vlc").unwrap();
         assert_eq!(coord.registry().owner("vlc"),Some(first));
-        let moved=backend.streams.get(&42).unwrap().clone();
         backend.deny=true;
-        assert!(coord.transfer(&mut backend,second,"vlc",&[moved]).is_err());
+        assert!(coord.transfer(&mut backend,second,"vlc").is_err());
         assert_eq!(coord.registry().owner("vlc"),Some(first));
         assert_ne!(backend.streams.get(&42).unwrap().current_sink.as_deref(),Some(b.as_str()));
     }
     #[test]
-    fn stale_stream_does_not_change_registry() {
+    fn empty_stream_list_registers_future_app_without_routing(){
         let mut coord=Coordinator::new();
         let id=coord.create("Music").unwrap();
         let mut backend=Backend::default();
         backend.sinks.insert(coord.registry().channel(id).unwrap().sink_name.clone());
-        backend.streams.insert(42,LiveStream{node_id:42,app_id:"vlc".into(),generation:4,current_sink:None});
-        let stale=LiveStream{node_id:42,app_id:"vlc".into(),generation:3,current_sink:None};
-        assert!(coord.transfer(&mut backend,id,"vlc",&[stale]).is_err());
-        assert_eq!(coord.registry().owner("vlc"),None);
+        coord.transfer(&mut backend,id,"vlc").unwrap();
+        assert_eq!(coord.registry().owner("vlc"),Some(id));
     }
     #[test]
     fn refuses_to_move_unrelated_app_stream() {
@@ -160,25 +162,29 @@ mod tests {
         let unrelated=LiveStream{node_id:43,app_id:"zen".into(),generation:1,current_sink:None};
         backend.streams.insert(43,unrelated.clone());
         assert!(matches!(
-            coord.transfer(&mut backend,id,"vlc",&[unrelated]),
+            coord.transfer(&mut backend,id,"vlc"),
             Err(TransferError::UnexpectedStream(43))
         ));
         assert!(backend.streams.get(&43).unwrap().current_sink.is_none());
         assert!(coord.registry().owner("vlc").is_none());
     }
     #[test]
-    fn duplicate_source_node_is_rejected_before_any_moves() {
+    fn full_authoritative_inventory_moves_every_stream(){
         let mut coord=Coordinator::new();
         let id=coord.create("Music").unwrap();
         let mut backend=Backend::default();
-        backend.sinks.insert(coord.registry().channel(id).unwrap().sink_name.clone());
-        let stream=LiveStream{node_id:43,app_id:"vlc".into(),generation:1,current_sink:None};
-        backend.streams.insert(43,stream.clone());
-        assert!(matches!(
-            coord.transfer(&mut backend,id,"vlc",&[stream.clone(),stream]),
-            Err(TransferError::DuplicateStream(43))
-        ));
-        assert!(backend.streams.get(&43).unwrap().current_sink.is_none());
+        let sink=coord.registry().channel(id).unwrap().sink_name.clone();
+        backend.sinks.insert(sink.clone());
+        for node_id in [10,11]{
+            backend.streams.insert(node_id,LiveStream{
+                node_id,app_id:"vlc".into(),generation:1,current_sink:None,
+            });
+        }
+        coord.transfer(&mut backend,id,"vlc").unwrap();
+        assert_eq!(coord.registry().owner("vlc"),Some(id));
+        for node_id in [10,11]{
+            assert_eq!(backend.streams.get(&node_id).unwrap().current_sink.as_deref(),Some(sink.as_str()));
+        }
     }
 
 }
