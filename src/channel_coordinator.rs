@@ -1,0 +1,134 @@
+//! Native Rust control-plane coordination; not a PipeWire backend.
+//! Application assignment changes are staged, applied to the audio graph,
+//! then committed to Registry only on independent readback confirmation.
+//! This prevents the UI from displaying a transfer that the server rejected.
+use crate::{
+    channel_registry::{Registry,RegistryError},
+    channel_audio::{ChannelRuntime,ChannelSignal},
+    route_executor::{NativeRouting,ExecuteError,LiveStream,execute},
+    routing::RouteChange,
+};
+use std::sync::Arc;
+
+pub struct Coordinator {
+    registry:Registry,
+    signals:ChannelRuntime,
+}
+#[derive(Debug)]
+pub enum TransferError<E> {
+    Registry(RegistryError),
+    Routing(ExecuteError<E>),
+    SinkNotReady,
+}
+impl Default for Coordinator {
+    fn default()->Self {
+        Self{registry:Registry::new(),signals:ChannelRuntime::default()}
+    }
+}
+impl Coordinator {
+    pub fn new()->Self {Self::default()}
+    pub fn registry(&self)->&Registry {&self.registry}
+    pub fn signal(&self,id:u64)->Option<Arc<ChannelSignal>> {self.signals.get(id)}
+    pub fn create(&mut self,name:&str)->Result<u64,RegistryError> {
+        let id=self.registry.create(name)?;
+        // Signal state is preallocated on control thread, before graph callbacks.
+        self.signals.add(id).expect("new channel ID");
+        Ok(id)
+    }
+    pub fn rename(&mut self,id:u64,name:&str)->Result<(),RegistryError> {
+        self.registry.rename(id,name)
+    }
+    pub fn delete_empty(&mut self,id:u64)->Result<(),RegistryError> {
+        self.registry.delete_empty(id)?;
+        self.signals.remove(id);
+        Ok(())
+    }
+    /// All available playback streams for app must have their observed
+    /// generation checked by the backend. A failed transfer never changes
+    /// Registry ownership. For already assigned apps, this is an idempotent
+    /// operation and no graph move is attempted.
+    pub fn transfer<B:NativeRouting>(
+        &mut self, backend:&mut B,id:u64,app:&str,
+        live_streams:&[LiveStream]
+    )->Result<(),TransferError<B::Error>> {
+        let channel=self.registry.channel(id).ok_or(
+            TransferError::Registry(RegistryError::NoSuchChannel))?;
+        let destination=channel.sink_name.clone();
+        if self.registry.owner(app)==Some(id) {return Ok(());}
+        // Validate application IDs before touching a live graph.
+        // The validation is shared with the registry, not guessed here.
+        if !crate::channel_registry::is_valid_app(app) {
+            return Err(TransferError::Registry(RegistryError::InvalidApp));
+        }
+        if !backend.owns_sink(&destination)
+            .map_err(|e|TransferError::Routing(ExecuteError::Backend(e)))? {
+            return Err(TransferError::SinkNotReady);
+        }
+        let changes:Vec<_>=live_streams.iter().map(|stream|
+            RouteChange::Move{
+                node_id:stream.node_id,
+                generation:stream.generation,
+                destination:destination.clone(),
+            }
+        ).collect();
+        execute(backend,&changes).map_err(TransferError::Routing)?;
+        self.registry.assign(id,app).map_err(TransferError::Registry)?;
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeSet,BTreeMap};
+    #[derive(Default)]
+    struct Backend {
+        sinks:BTreeSet<String>,
+        streams:BTreeMap<u32,LiveStream>,
+        deny:bool,
+    }
+    impl NativeRouting for Backend {
+        type Error=();
+        fn provision(&mut self,_id:u64,name:&str,_description:&str)->Result<(),()>{
+            self.sinks.insert(name.into());Ok(())
+        }
+        fn owns_sink(&mut self,name:&str)->Result<bool,()> {Ok(self.sinks.contains(name))}
+        fn stream(&mut self,id:u32)->Result<Option<LiveStream>,()>{
+            Ok(self.streams.get(&id).cloned())
+        }
+        fn move_stream(&mut self,id:u32,destination:&str)->Result<(),()> {
+            if !self.deny {self.streams.get_mut(&id).unwrap().current_sink=Some(destination.into());}
+            Ok(())
+        }
+    }
+    #[test]
+    fn transfer_commits_only_after_audio_readback() {
+        let mut coord=Coordinator::new();
+        let first=coord.create("Music").unwrap();
+        let second=coord.create("Browser").unwrap();
+        let mut backend=Backend::default();
+        let a=coord.registry().channel(first).unwrap().sink_name.clone();
+        let b=coord.registry().channel(second).unwrap().sink_name.clone();
+        backend.sinks.insert(a);
+        backend.sinks.insert(b.clone());
+        let stream=LiveStream{node_id:42,generation:10,current_sink:None};
+        backend.streams.insert(42,stream.clone());
+        coord.transfer(&mut backend,first,"vlc",&[stream]).unwrap();
+        assert_eq!(coord.registry().owner("vlc"),Some(first));
+        let moved=backend.streams.get(&42).unwrap().clone();
+        backend.deny=true;
+        assert!(coord.transfer(&mut backend,second,"vlc",&[moved]).is_err());
+        assert_eq!(coord.registry().owner("vlc"),Some(first));
+        assert_ne!(backend.streams.get(&42).unwrap().current_sink.as_deref(),Some(b.as_str()));
+    }
+    #[test]
+    fn stale_stream_does_not_change_registry() {
+        let mut coord=Coordinator::new();
+        let id=coord.create("Music").unwrap();
+        let mut backend=Backend::default();
+        backend.sinks.insert(coord.registry().channel(id).unwrap().sink_name.clone());
+        backend.streams.insert(42,LiveStream{node_id:42,generation:4,current_sink:None});
+        let stale=LiveStream{node_id:42,generation:3,current_sink:None};
+        assert!(coord.transfer(&mut backend,id,"vlc",&[stale]).is_err());
+        assert_eq!(coord.registry().owner("vlc"),None);
+    }
+}
