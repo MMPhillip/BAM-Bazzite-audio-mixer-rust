@@ -49,6 +49,7 @@ jobs:
           install -m 755 alpha/iniciar-interface.sh "$OUT/iniciar-interface.sh"
           install -m 755 alpha/iniciar-alpha.sh "$OUT/iniciar-alpha.sh"
           install -m 644 alpha/LEIA-ME.md "$OUT/LEIA-ME.md"
+          install -m 644 alpha/GUI-TESTE.md "$OUT/GUI-TESTE.md"
           bash -n "$OUT/iniciar-alpha.sh"
           bash -n "$OUT/iniciar-interface.sh"
           {
