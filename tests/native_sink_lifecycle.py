@@ -108,7 +108,7 @@ def main(binary, observer_binary):
             props=until(provisioned)
             assert "Música" in props.get("node.description",""), props
             print("PASS: Rust created a real, correctly named virtual PipeWire Audio/Sink")
-            until(lambda: observed("name=\\\"BAM_channel_0000000000000001\\\""))
+            until(lambda: observed("node-observed id=") and observed("BAM_channel_0000000000000001"))
             print("PASS: Rust graph observer received BAM sink registry event")
 
             stop(producer);producer=None
