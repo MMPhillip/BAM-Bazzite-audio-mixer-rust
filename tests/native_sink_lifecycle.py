@@ -226,7 +226,7 @@ def main(binary, observer_binary, stream_binary, router_binary):
                 graph=snapshot() or []
                 links=[(o.get("info") or {}).get("props",{}) for o in graph
                     if o.get("type")=="PipeWire:Interface:Link"]
-                metadata=[o.get("info",{}) for o in graph
+                metadata=[o for o in graph
                     if o.get("type")=="PipeWire:Interface:Metadata"]
                 raise AssertionError(
                     f"{error}; source={source_id}, dst1={sink_id}, dst2={second_id}; "
