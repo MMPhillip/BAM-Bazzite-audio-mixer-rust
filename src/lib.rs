@@ -75,3 +75,6 @@ pub mod route_executor;
 
 /// Native lock-free fader targets for per-channel Monitor/Stream buses.
 pub mod realtime_gain;
+
+/// Preallocated native per-channel Monitor/Stream audio state.
+pub mod channel_audio;
