@@ -2,6 +2,29 @@
 
 **Pacote experimental com todo o projeto Rust na revisão compilada**, incluindo todos os executáveis da crate e o código-fonte integral. Ele NÃO é ainda a substituição completa do BAM Python instalado.
 
+## Aplicação gráfica GTK4 Rust — teste principal da próxima versão
+
+A nova versão inclui o executável **bam-gtk** e o script **iniciar-interface.sh**.
+É a transposição visual do BAM Wave Link Classic/GNOME que já havíamos
+aprovado (não um redesign), incluindo cartões nomeados, ícones pequenos,
+faders duplos, vínculo proporcional, Stream, masters e workspace centralizado.
+
+Abra a aplicação gráfica diretamente:
+
+```bash
+bash ./iniciar-interface.sh
+```
+
+Você poderá criar e renomear canais, associar/desvincular aplicativos e testar
+redimensionamento, sliders, botões e persistência, em um estado próprio.
+**A interface ainda NÃO envia faders ao motor de áudio nem mede PCM.**
+Os níveis aparecem indisponíveis em vez de mostrarem valores simulados.
+O teste de roteamento do motor Rust permanece separado pelo
+`iniciar-alpha.sh`. Seu BAM instalado não será substituído.
+
+Consulte **GUI-TESTE.md** para o roteiro de UX. Depois de validar a interface,
+integraremos a UI ao serviço Rust sem mudar o design aprovado.
+
 ## Funcionalidades incluídas
 
 - Registro de canais Rust, nomes escolhidos livremente e identidade persistente dos aplicativos.
