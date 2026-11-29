@@ -66,6 +66,11 @@ impl LinkState {
         let Some(target)=targets.iter().next() else {return Ok(None);};
         Ok(self.sinks.iter().find(|(_,id)|*id==target).map(|(name,_)|name.as_str()))
     }
+    /// Distinguish streams that have not yet been linked by WirePlumber.
+    /// Avoid racing the session manager's initial route decision.
+    pub fn has_output_links(&self,stream_id:u32)->bool {
+        self.links.values().any(|link|link.output_node==stream_id)
+    }
     pub fn confirms(&self,stream_id:u32,expected_sink:&str)->bool {
         matches!(self.observed_sink(stream_id),Ok(Some(name)) if name==expected_sink)
     }
