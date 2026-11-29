@@ -47,3 +47,8 @@ required-features = ["pulse"]
 name = "bam-native-graph"
 path = "src/bin/native_graph.rs"
 required-features = ["native"]
+
+[[bin]]
+name = "bam-native-sink-smoke"
+path = "src/bin/native_sink_smoke.rs"
+required-features = ["native"]
