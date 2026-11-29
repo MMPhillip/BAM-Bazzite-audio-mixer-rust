@@ -72,7 +72,7 @@ impl Coordinator {
         // Preflight every stream against a fresh backend observation.
         // No mutation happens if any check fails.
         let mut ids=BTreeSet::new();
-        for stream in live_streams {
+        for stream in &live_streams {
             if !ids.insert(stream.node_id) {
                 return Err(TransferError::DuplicateStream(stream.node_id));
             }
@@ -161,12 +161,11 @@ mod tests {
         backend.sinks.insert(coord.registry().channel(id).unwrap().sink_name.clone());
         let unrelated=LiveStream{node_id:43,app_id:"zen".into(),generation:1,current_sink:None};
         backend.streams.insert(43,unrelated.clone());
-        assert!(matches!(
-            coord.transfer(&mut backend,id,"vlc"),
-            Err(TransferError::UnexpectedStream(43))
-        ));
+        // Registering a future VLC assignment cannot move Zen's stream.
+        coord.transfer(&mut backend,id,"vlc").unwrap();
         assert!(backend.streams.get(&43).unwrap().current_sink.is_none());
-        assert!(coord.registry().owner("vlc").is_none());
+        assert_eq!(coord.registry().owner("vlc"),Some(id));
+        assert_eq!(coord.registry().owner("zen"),None);
     }
     #[test]
     fn full_authoritative_inventory_moves_every_stream(){
