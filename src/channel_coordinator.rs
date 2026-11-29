@@ -47,15 +47,16 @@ impl Coordinator {
     }
     /// All available playback streams for app must have their observed
     /// generation checked by the backend. A failed transfer never changes
-    /// Registry ownership. For already assigned apps, this is an idempotent
-    /// operation and no graph move is attempted.
+    /// Registry ownership. Even previously assigned apps are checked: a new
+    /// player stream may appear after a track change or an app restart.
     pub fn transfer<B:NativeRouting>(
         &mut self, backend:&mut B,id:u64,app:&str
     )->Result<(),TransferError<B::Error>> {
         let channel=self.registry.channel(id).ok_or(
             TransferError::Registry(RegistryError::NoSuchChannel))?;
         let destination=channel.sink_name.clone();
-        if self.registry.owner(app)==Some(id) {return Ok(());}
+        // Do not short-circuit existing ownership. PipeWire may have created
+        // a fresh node with a different ID after the previous playback ended.
         // Validate application IDs before touching a live graph.
         // The validation is shared with the registry, not guessed here.
         if !crate::channel_registry::is_valid_app(app) {
@@ -97,6 +98,22 @@ impl Coordinator {
         self.registry.assign(id,app).map_err(TransferError::Registry)?;
         Ok(())
     }
+    /// Re-apply all persisted app assignments after graph events/reconnects.
+    /// Caller must invoke this off the realtime process callback and retry on
+    /// transient server errors. A single failing assignment stops the pass.
+    pub fn reconcile_assigned<B:NativeRouting>(
+        &mut self, backend:&mut B,
+    )->Result<(),TransferError<B::Error>> {
+        let assignments:Vec<(u64,String)>=self.registry.channels()
+            .flat_map(|channel|channel.applications.iter()
+                .map(move |app|(channel.id,app.clone())))
+            .collect();
+        for (channel_id,app) in assignments {
+            self.transfer(backend,channel_id,&app)?;
+        }
+        Ok(())
+    }
+
 }
 #[cfg(test)]
 mod tests {
@@ -184,6 +201,41 @@ mod tests {
         for node_id in [10,11]{
             assert_eq!(backend.streams.get(&node_id).unwrap().current_sink.as_deref(),Some(sink.as_str()));
         }
+    }
+
+    #[test]
+    fn returning_stream_is_routed_after_track_change() {
+        let mut coord=Coordinator::new();
+        let music=coord.create("Música").unwrap();
+        let mut backend=Backend::default();
+        let destination=coord.registry().channel(music).unwrap().sink_name.clone();
+        backend.sinks.insert(destination.clone());
+        backend.streams.insert(10,LiveStream{
+            node_id:10,app_id:"vlc".into(),generation:1,current_sink:None,
+        });
+        coord.transfer(&mut backend,music,"vlc").unwrap();
+        assert_eq!(backend.streams.get(&10).unwrap().current_sink.as_deref(),Some(destination.as_str()));
+        backend.streams.remove(&10);
+        backend.streams.insert(11,LiveStream{
+            node_id:11,app_id:"vlc".into(),generation:2,current_sink:None,
+        });
+        coord.reconcile_assigned(&mut backend).unwrap();
+        assert_eq!(backend.streams.get(&11).unwrap().current_sink.as_deref(),Some(destination.as_str()));
+        assert_eq!(coord.registry().owner("vlc"),Some(music));
+    }
+    #[test]
+    fn already_correct_stream_does_not_move_again() {
+        let mut coord=Coordinator::new();
+        let music=coord.create("Música").unwrap();
+        let mut backend=Backend::default();
+        let destination=coord.registry().channel(music).unwrap().sink_name.clone();
+        backend.sinks.insert(destination.clone());
+        backend.streams.insert(10,LiveStream{
+            node_id:10,app_id:"vlc".into(),generation:1,current_sink:Some(destination),
+        });
+        backend.deny=true; // If an unnecessary move occurs, readback fails.
+        coord.transfer(&mut backend,music,"vlc").unwrap();
+        coord.reconcile_assigned(&mut backend).unwrap();
     }
 
 }
