@@ -4,9 +4,9 @@
 
 | Componente | Estado | Evidência / limite |
 |---|---|---|
-| Mixer Python/GTK v0.9.23 | Validado manualmente em Bazzite | Usuário confirmou "chiado sumiu" na criação de canais após v0.9.23. |
+| Mixer Python/GTK v0.9.24 (base funcional v0.9.23) | Validado manualmente no Bazzite em 30/11/2026 | Usuário confirmou que a v0.9.24 "funcionou sem problemas"; não significa homologação em outras máquinas. |
 | Medidores de áudio v0.9.22+ | Validados manualmente | Usuário confirmou "tá ótimo" após correção de leitura contínua e baixa latência. |
-| Drag & Drop de aplicativos | Validado manualmente | Confirmado funcional na v0.9.17; preservado até v0.9.23. |
+| Drag & Drop de aplicativos | Validado manualmente | Confirmado funcional na v0.9.17; preservado na v0.9.24. |
 | Transferência efetiva de aplicativo entre canais | Funcional; latência remanescente | Melhorou na v0.9.21; não é instantânea no Bazzite. |
 | Criação de canal vazio v0.9.23 | Sem chiado na operação de cadastro | Canais são criados inicialmente desativados; ativação pode ser uma operação distinta e ainda não foi validada quanto ao ruído. |
 | Núcleo Rust alpha.20 neste repositório | Experimental | Não possui paridade com o aplicativo Python/GTK e não deve substituir a instalação existente. |
@@ -31,10 +31,10 @@ Bazzite, GNOME/Wayland, PipeWire e pipewire-pulse. Cenários com navegador Zen, 
 - Falta empacotamento final, integração do código completo Python/GTK no repositório, verificação de restauração e validação de estabilidade prolongada.
 - Nunca reiniciar serviços de áudio durante uma gravação/transmissão sem avisar.
 
-## Próxima etapa v0.9.24
+## 30/11/2026 — v0.9.24 validada manualmente
 
-Estabilização e instrumentação somente de leitura: diagnosticar consumo de CPU/memória, observar medidores e eventos da interface, verificar criação/ativação e reversões; preservar motor, roteamento, faders, medidores e DnD aprovados. Não declarar versão validada até teste no Bazzite.
+Foi preparado um pacote de **diagnóstico/QA**, sem modificações no motor ou na UI da v0.9.23. O usuário testou v0.9.24 no Bazzite e confirmou que **funcionou sem problemas**. Não houve relato de execução do diagnóstico completo nem medições de estabilidade prolongada: isso permanece pendente. Ver [roteiro de QA v0.9.24](QA-v0.9.24.md).
 
-## 30/11/2026 — v0.9.24 de teste
+## Próximo pacote de teste: v0.9.25 (não validado no Bazzite)
 
-Foi preparado um pacote de **diagnóstico/QA**, ainda não validado no Bazzite, sem modificações na UI ou no motor da v0.9.23. Ver [roteiro de QA](QA-v0.9.24.md).
+Foco na qualidade da distribuição: pré-checagem `instalar-ui.sh --check`, verificação pós-instalação `--verify` e verificações de integridade SHA-256. Os arquivos funcionais de UI, backend, motor e roteamento permanecem byte a byte idênticos à v0.9.24. O novo ZIP ainda não foi testado pelo usuário e não é lançamento oficial. Ver [QA v0.9.25](QA-v0.9.25.md).
