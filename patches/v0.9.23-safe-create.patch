@@ -1,0 +1,13 @@
+--- a/channel-manager-reference/manager.py
++++ b/channel-manager-reference/manager.py
+@@ -194,7 +194,9 @@
+         key = 'ch-' + uuid.uuid4().hex[:20]
+         while key in config['channels']:
+             key = 'ch-' + uuid.uuid4().hex[:20]
+-        config['channels'][key] = {'name': name.strip(), 'enabled': True,
++        # Stage empty outputs without touching the live PipeWire graph.
++        # The user enables routing explicitly from the channel menu.
++        config['channels'][key] = {'name': name.strip(), 'enabled': False,
+             'apps': [], 'monitor_volume': 100, 'stream_volume': 100,
+             'stream_enabled': True}
+         atomic_json(CONFIG_PATH, config)

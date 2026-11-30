@@ -1,3 +1,5 @@
+> **Estado do projeto em 30/11/2026:** há dois componentes distintos. O **mixer Python/GTK BAM v0.9.23** foi validado pelo usuário em Bazzite (medidores responsivos, Drag & Drop, transferência de aplicativos, criação de canal sem chiado). **O código completo dessa linha Python ainda não está versionado neste repositório**; a distribuição validada permanece no pacote ZIP da sessão de desenvolvimento. Este repositório contém o **núcleo Rust experimental alpha.20**. Não substitua a instalação Python pelo binário Rust. Veja [estado de integração](docs/python-gtk/STATUS.md), [histórico](docs/python-gtk/CHANGELOG.md) e [instalação](docs/python-gtk/INSTALL.md).
+
 # BAM Rust — Bazzite Audio Mixer
 
 Early development workspace for a native Linux audio mixer.
