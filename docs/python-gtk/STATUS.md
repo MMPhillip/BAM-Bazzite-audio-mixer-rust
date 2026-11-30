@@ -34,3 +34,7 @@ Bazzite, GNOME/Wayland, PipeWire e pipewire-pulse. Cenários com navegador Zen, 
 ## Próxima etapa v0.9.24
 
 Estabilização e instrumentação somente de leitura: diagnosticar consumo de CPU/memória, observar medidores e eventos da interface, verificar criação/ativação e reversões; preservar motor, roteamento, faders, medidores e DnD aprovados. Não declarar versão validada até teste no Bazzite.
+
+## 30/11/2026 — v0.9.24 de teste
+
+Foi preparado um pacote de **diagnóstico/QA**, ainda não validado no Bazzite, sem modificações na UI ou no motor da v0.9.23. Ver [roteiro de QA](QA-v0.9.24.md).

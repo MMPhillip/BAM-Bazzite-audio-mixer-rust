@@ -20,3 +20,5 @@ A operação de cadastro de canal está validada sem chiado; a ativação é uma
 ### Princípios de preservação
 
 Não reescrever um subsistema que já foi validado para ajustar outro. Monitor e Stream devem permanecer independentes, Drag & Drop de cartões e aplicativos continua ativo, nomes personalizados não podem depender do aplicativo, e medidores precisam refletir o áudio realmente capturado. Não substituir o núcleo Python funcional pelo protótipo Rust alpha.20.
+
+- **v0.9.24 (QA; aguardando validação manual):** diagnóstico não invasivo de processos e contagens PipeWire/Pulse, mais sete testes automatizados; sem alterações na interface ou na arquitetura de áudio da v0.9.23.
