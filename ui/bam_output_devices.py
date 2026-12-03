@@ -7,7 +7,6 @@ output defaults, app routing, masters or microphones except when explicitly
 selecting the *system default microphone*.
 """
 import json
-from pathlib import Path
 import re
 import subprocess
 import threading
@@ -18,7 +17,6 @@ class DeviceInventoryError(RuntimeError):
 
 
 _DEVICE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:@+-]{1,240}$')
-_MONITOR_LINE = re.compile(r'^OK monitor\b.*\bsink_name=([^\s]+)')
 _SELECT_LOCK = threading.Lock()
 
 
@@ -122,44 +120,6 @@ def select_primary_microphone(name):
         return name
 
 
-def _attached_monitor(bamctl):
-    response = _call([bamctl, 'monitor', 'status'], timeout=4, allow_failure=True)
-    match = _MONITOR_LINE.search(response.stdout.strip()) if response.returncode == 0 else None
-    return match.group(1) if match else None
-
-
-def select_monitor_output(name, bamctl):
-    """Change *only* BAM monitor bridge; attempt rollback if attach fails.
-
-    The Channel Manager uses `bamctl monitor status` to resolve its physical
-    target. Does not change WirePlumber's default output, input or any fader.
-    """
-    with _SELECT_LOCK:
-        _require_fresh_selection(name, list_physical_outputs())
-        old = _attached_monitor(bamctl)
-        if old == name:
-            return name
-        detached = _call([bamctl, 'monitor', 'detach'], timeout=5, allow_failure=True)
-        # If the bridge was stale, status is already unusable; detach is still
-        # allowed to clear it, but must not silently hide other error states.
-        if detached.returncode and 'pulse-18' not in (detached.stderr + detached.stdout):
-            raise DeviceInventoryError('Não foi possível desconectar a ponte anterior: ' +
-                                       (detached.stderr or detached.stdout).strip()[:140])
-        try:
-            _call([bamctl, 'monitor', 'attach', name], timeout=7)
-            if _attached_monitor(bamctl) != name:
-                raise DeviceInventoryError('O BAM não confirmou a nova saída de monitoração')
-        except DeviceInventoryError as exc:
-            if old and old != name and old in {item['name'] for item in list_physical_outputs()}:
-                # Only our own previously selected physical output can be restored.
-                _call([bamctl, 'monitor', 'detach'], timeout=5, allow_failure=True)
-                restore = _call([bamctl, 'monitor', 'attach', old], timeout=7, allow_failure=True)
-                if restore.returncode:
-                    raise DeviceInventoryError('Falha na nova saída e na recuperação da anterior: ' + str(exc)) from exc
-            raise
-        return name
-
-
 if __name__ == '__main__':
     try:
         print('SAÍDAS:')
@@ -170,29 +130,6 @@ if __name__ == '__main__':
             print('  ' + item['description'] + ' | ' + item['name'])
     except DeviceInventoryError as exc:
         raise SystemExit('ERRO: ' + str(exc))
-
-
-def manager_bamctl():
-    """Find the actual bamctl used by the installed Channel Manager.
-
-    Never assume a hard-coded device name or a fixed home-folder install.
-    Reading systemd's process arguments is read-only. No shell is executed.
-    """
-    output = _call(['systemctl', '--user', 'show', 'bam-rust-channel-manager.service',
-                    '--property=MainPID', '--value']).stdout.strip()
-    if not output.isdecimal() or int(output) <= 0:
-        raise DeviceInventoryError('Gerenciador de canais BAM não está executando')
-    try:
-        args = Path(f'/proc/{int(output)}/cmdline').read_bytes().split(b'\0')
-        parts = [arg.decode('utf-8', errors='strict') for arg in args if arg]
-        i = parts.index('--bamctl')
-        candidate = Path(parts[i + 1])
-        if (not candidate.is_absolute() or not candidate.is_file()
-                or not candidate.name == 'bamctl'):
-            raise ValueError('Executável bamctl inválido')
-    except (OSError, UnicodeError, ValueError, IndexError) as exc:
-        raise DeviceInventoryError('Não foi possível localizar o bamctl do motor instalado') from exc
-    return str(candidate)
 
 
 def selected_microphone():

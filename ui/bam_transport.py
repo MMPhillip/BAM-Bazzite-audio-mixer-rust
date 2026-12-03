@@ -21,8 +21,9 @@ def socket_path():
     runtime = os.environ.get('XDG_RUNTIME_DIR')
     if runtime:
         return Path(runtime) / 'bam-mixer-v0938' / 'control.sock'
-    state = os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))
-    return Path(state) / 'bam-rust-channel-manager' / 'api/control.sock'
+    # A session's runtime directory can be absent from an external launcher.
+    # Use the standard user runtime path, NEVER the socket of the retired Rust daemon.
+    return Path(f'/run/user/{os.getuid()}') / 'bam-mixer-v0938' / 'control.sock'
 
 
 def request(operation, **fields):

@@ -13,6 +13,8 @@
 - **v0.9.38.9:** opcional XDG autostart GNOME, aguardando 10 segundos após login; não confundir com boot pré-login.
 - **v0.9.38.10:** seletor de saída Monitor automática/manual, recuperação de dispositivo renomeado/desconectado e pontes para fluxos enviados por apps externos. Testes de código aprovados; validação de áudio no Bazzite real ainda pendente.
 
+- **Manutenção pós-consolidação de v0.9.38.10:** remoção de chamadas legadas não utilizadas a `bamctl` na interface; fontes do medidor agora verificadas diretamente no PipeWire; fallback da API não procura socket Rust antigo; diagnóstico de desempenho sem nomes pré-definidos de aplicativos. **Não altera** a topologia das pontes diretas.
+
 ## Regras atuais de contribuição
 
 1. **Não reintroduzir dependência específica** de G435, Zen, VLC, Discord, Firefox ou qualquer outro programa/dispositivo.

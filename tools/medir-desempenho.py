@@ -11,9 +11,6 @@ import subprocess
 import time
 from pathlib import Path
 
-INTERESTING={'gnome-shell','pipewire','pipewire-pulse','wireplumber','parec','pacat',
-             'zen','ferdium','firefox-bin','python3'}
-
 def sample():
     result={}
     for item in Path('/proc').iterdir():
@@ -63,13 +60,13 @@ def main():
     for pid,(ticks,name,cmd) in after.items():
         if pid not in before or before[pid][1]!=name:continue
         desc=cmd.lower()
-        if name not in INTERESTING and 'bam-mixer-v0938/' not in desc and 'bam_ui.py' not in desc:continue
         cpu=100.0*(ticks-before[pid][0])/clk/elapsed
         if cpu >= 0.1:
             label='BAM controller' if '/bam-mixer-v0938/backend/server.py' in desc else (
                 'BAM UI' if '/bam-mixer-v0938/ui/bam_ui.py' in desc else name)
             rows.append((cpu,pid,label))
     print(f'CPU medida por {elapsed:.2f} segundos; 100% = um núcleo de CPU:')
+    print('Top 20 processos ativos, sem lista fixa de aplicativos:')
     for cpu,pid,name in sorted(rows,reverse=True)[:20]:
         print(f'  {cpu:6.1f}%  PID={pid:<7} {name}')
     print('Sem mudanças de serviços, módulos, dispositivos, aplicativos ou volumes.')

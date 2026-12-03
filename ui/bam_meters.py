@@ -1,8 +1,8 @@
 """BAM read-only output peak meters (PulseAudio compatibility on PipeWire).
 
 No module creation, sink moves, configuration writes or volume changes.
-Discover actual monitor sources via verified BAM daemon status + pactl read-only
-queries and capture PCM passively in RAM. If unavailable, show no level.
+Discover monitor sources through live read-only PipeWire queries
+and capture PCM passively in RAM. If unavailable, show no level.
 """
 from array import array
 from collections import deque
@@ -73,12 +73,7 @@ def meter_fraction(peak):
     return 0.0 if level is None else max(0.0, min(1.0, (level + 60.0) / 60.0))
 
 
-# The standalone v0.1.1 passive probe was validated on the user's Bazzite:
-# it found both real sources even when monitor_of_sink was a string name.
-from bam_meter_probe import identify_sources, sources_for_outputs, run_readonly, ProbeError
-
-DEFAULT_BAMCTL = (Path.home() / 'Documentos/Projetos de programação/BAM-rust/'
-                  'bam-rust-alpha-native-linux-x86_64/bamctl')
+from bam_source_discovery import sources_for_outputs, run_readonly, ProbeError
 
 
 # The direct-bridge BAM engine exposes exactly this one mixed Stream source.
@@ -87,7 +82,7 @@ OBS_STREAM_SINK = 'bam_stream_master_v1'
 OBS_STREAM_SOURCE = OBS_STREAM_SINK + '.monitor'
 
 
-def discover_sources(bamctl=None):
+def discover_sources():
     """Read-only discovery of the actual OBS Stream monitor.
 
     Demand the *exact* persistent master sink and its corresponding source,
@@ -111,9 +106,9 @@ def discover_sources(bamctl=None):
 
 
 def channel_sink_name(app, sink_name):
-    """Authenticate a BAM isolated sink created by engine.channel_create.
+    """Validate a fixed BAM pool sink exposed in the API snapshot.
 
-    Reject stale/unrelated virtual sinks, including slugs that prefix other apps.
+    Reject unrelated and retired per-application virtual sinks.
     """
     if not isinstance(app, str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,100}', app):
         return False
@@ -121,12 +116,8 @@ def channel_sink_name(app, sink_name):
         return False
     if sink_name in POOL_SINKS:
         return True  # from authenticated BAM Control API snapshot
-    slug = app.replace('.', '_').replace('-', '_')[:40]
-    suffix = hashlib.sha256(app.encode('utf-8')).hexdigest()[:8]
-    # engine.channel_create() creates exactly bam_cm_<slug>_<sha256[:8]>.
-    # The obsolete numeric suffix made EVERY legitimate per-channel source
-    # fail validation; meters stayed blank even while sound was playing.
-    return sink_name == f'bam_cm_{slug}_{suffix}' 
+    return False  # No legacy per-application sinks: the current pool is fixed.
+
 
 
 def discover_channel_sources(targets):
@@ -430,7 +421,7 @@ class MeterService:
             self.master_rescan_event.set()  # fallback ownership may change
 
     def _persistent_channel_loop(self):
-        """Channel capture starts independently of slow master BAMCTL probes.
+        """Channel capture starts independently of master source discovery.
 
         One persistent reader per channel: opening a new app doesn't need a
         new discovery or a UI status tick to show the audio immediately.

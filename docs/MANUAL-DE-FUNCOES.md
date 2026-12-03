@@ -304,23 +304,14 @@ Lista, filtro e estado de aplicativos detectados para associação.
 | `normalized_query(text)` | Normaliza consulta digitada para filtrar opções do seletor de aplicativos. |
 | `candidate_rows(discovered, channels, destination, query)` | Return display-ready (app, label, activity, former_channel) entries. |
 
-### `ui/bam_meter_probe.py` — Amostragem de áudio
+### `ui/bam_source_discovery.py` — Descoberta de fontes PipeWire
 
-Consulta de fontes virtuais, sondagem de níveis e gerenciamento de captura para os medidores.
+Funções de leitura **somente pactl/PipeWire**, sem execução do antigo `bamctl` ou daemons históricos. São consumidas por `ui/bam_meters.py`.
 
 | Função / assinatura | Papel na arquitetura |
 |---|---|
-| `run_readonly(args, timeout)` | Executa ferramenta de diagnóstico sem modificar roteamento ou volumes. |
-| `parse_field(text, field)` | Interpreta/normaliza dados recebidos do PipeWire, API ou preferências. |
-| `bam_sinks(bamctl)` | Obtém lista de sinks virtuais BAM detectados pelo utilitário. |
-| `sources_for_outputs(names, sinks, sources)` | Locate actual Pulse monitor sources without assuming numeric IDs. |
-| `sources_for_outputs.belongs_to_sink(source, sink_name, sink_id)` | Relaciona fonte de monitor com sink de origem por metadados disponíveis. |
-| `identify_sources(bamctl)` | Descobre fontes de captura Monitor/Stream válidas para medidores. |
-| `pcm_peak_s16le(payload)` | Compute the largest absolute sample in a signed little-endian PCM block. |
-| `dbfs(peak)` | Converte pico PCM amostrado em dBFS para renderização do medidor. |
-| `recorder_command(binary, source)` | Monta comando de captura de áudio para a fonte selecionada, sem gravação permanente. |
-| `capture(sources, seconds, interval, recorder, output)` | Capture PCM only in RAM; use select so silent sources cannot block. |
-| `main(argv)` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
+| `run_readonly(args, timeout)` | Consulta comandos de inventário com timeout, sem alterar rotas ou volumes. |
+| `sources_for_outputs(names, sinks, sources)` | Confere o vínculo exato entre sink e monitor de áudio, recusando fontes de outro dispositivo. |
 
 ### `ui/bam_meters.py` — Medidores Monitor/Stream
 
@@ -332,8 +323,8 @@ Leitura de sinais e atualização da interface, incluindo `bam_stream_master_v1.
 | `peak_s16le(buffer)` | Linear peak of signed little-endian 16-bit PCM, normalized 0..1. |
 | `dbfs(peak)` | Numerical peak in dBFS; None for silence or no current signal. |
 | `meter_fraction(peak)` | Visual 60 dB range, NOT a linear percent volume control. |
-| `discover_sources(bamctl)` | Read-only discovery of the actual OBS Stream monitor. |
-| `channel_sink_name(app, sink_name)` | Authenticate a BAM isolated sink created by engine.channel_create. |
+| `discover_sources()` | Read-only discovery of the actual OBS Stream monitor. |
+| `channel_sink_name(app, sink_name)` | Valida exclusivamente saídas virtuais pertencentes ao pool fixo. |
 | `discover_channel_sources(targets)` | Resolve verified live per-app input sources from the Control API's |
 | `discover_persistent_channel_sources(sinks_by_channel)` | Resolve the real .monitor source for each persistent BAM channel. |
 | `_Capture.__init__(self, source, binary)` | Prepara estado interno do controlador, widgets ou serviço sem assumir dispositivos/aplicativos particulares. |
@@ -348,7 +339,7 @@ Leitura de sinais e atualização da interface, incluindo `bam_stream_master_v1.
 | `MeterService.start(self)` | Inicializa controladores, recursos e o estado necessário ao processamento. |
 | `MeterService.set_channel_targets(self, targets)` | Update only the currently visible, healthy application channels. |
 | `MeterService.set_channel_sinks(self, mapping)` | Bind meters to channels' actual persistent sink names, not app state. |
-| `MeterService._persistent_channel_loop(self)` | Channel capture starts independently of slow master BAMCTL probes. |
+| `MeterService._persistent_channel_loop(self)` | A captura dos canais é independente da descoberta do Stream Master. |
 | `MeterService._loop(self)` | Executa ciclo de leitura/atualização contínua com possibilidade de encerramento. |
 | `MeterService._reconcile_captures(self, mapping, targets, scope)` | Publish capture changes before process teardown; bounded retry. |
 | `MeterService.snapshot(self)` | Produz instantâneo de estado para UI, CLI ou diagnóstico, sem alterar a topologia. |
@@ -371,7 +362,7 @@ Captura de níveis do microfone selecionado independentemente dos cartões.
 
 ### `ui/bam_output_devices.py` — Dispositivos e seleção física
 
-Listagem dinâmica PipeWire, saída Monitor e microfone; compatibilidade com dispositivos que mudam de nome.
+Listagem dinâmica de saídas e microfones. O Monitor é selecionado pela API atual via `ui/bam_transport.py`, não por serviço antigo.
 
 | Função / assinatura | Papel na arquitetura |
 |---|---|
@@ -385,9 +376,6 @@ Listagem dinâmica PipeWire, saída Monitor e microfone; compatibilidade com dis
 | `default_microphone()` | Rotina de bam_output_devices: processa default microphone, usada pelo fluxo do módulo para manter seu estado consistente. |
 | `_require_fresh_selection(name, choices)` | Valida invariantes e disponibilidade de recursos antes de prosseguir. |
 | `select_primary_microphone(name)` | Explicitly change the default capture source; no app stream is moved. |
-| `_attached_monitor(bamctl)` | Consulta dispositivo Monitor associado ao controlador atual. |
-| `select_monitor_output(name, bamctl)` | Change *only* BAM monitor bridge; attempt rollback if attach fails. |
-| `manager_bamctl()` | Find the actual bamctl used by the installed Channel Manager. |
 | `selected_microphone()` | Determina microfone atualmente selecionado nas configurações. |
 | `selected_devices(kind)` | Monta representação dos dispositivos selecionados por categoria. |
 | `parse_microphone_volume(text)` | Extract the first channel's observed Pulse volume (no inferred value). |
