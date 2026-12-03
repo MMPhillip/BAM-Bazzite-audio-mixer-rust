@@ -249,7 +249,7 @@ def main(argv=None):
         recorder = shutil.which('parec') or shutil.which('pacat')
         if not recorder:
             raise ProbeError('Nem parec nem pacat estao instalados. Nao altere o sistema por enquanto.')
-        print(f'Capturando picos por {args.seconds}s, somente em memoria. Inicie audio no Zen/VLC:')
+        print(f'Capturando picos por {args.seconds}s, somente em memoria. Inicie áudio em qualquer aplicativo:')
         capture(sources, args.seconds, args.interval, recorder)
     except (ProbeError, OSError, ValueError, json.JSONDecodeError) as exc:
         print('ERRO (nenhum dispositivo ou configuracao alterados):', exc, file=sys.stderr)

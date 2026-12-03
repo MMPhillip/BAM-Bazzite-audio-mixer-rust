@@ -28,7 +28,7 @@ from interaction_state import FaderConvergence, project_associations
 # the already-running BAM window. Audio still uses the EXISTING working API.
 APP_ID = ('io.github.bam.AudioMixer.preview0937'
           if os.environ.get('BAM_UI_PREVIEW') == '1' else 'io.github.bam.AudioMixer.v0938')
-VERSION = '0.9.38.6'
+VERSION = '0.9.38.10'
 
 # The Control API 0.5.0 safety extension is required for staged channel creation.
 CSS = r'''

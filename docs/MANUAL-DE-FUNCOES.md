@@ -598,25 +598,6 @@ Conciliação de destinos e ordenação ao arrastar cartões e mover aplicativos
 | `LiveCardDrag.commit(self)` | Confirma ordem selecionada após o usuário concluir o arraste. |
 | `LiveCardDrag.end(self)` | Encerra operação de arraste e limpa estado transitório. |
 
-### `ui/install.py` — Instalador legada da UI (módulo ainda utilizado)
-
-Funções de instalação/compatibilidade da interface histórica; evitar execução isolada sem leitura do código.
-
-| Função / assinatura | Papel na arquitetura |
-|---|---|
-| `atomic_copy(source, target)` | Persiste o estado de forma controlada, evitando alteração parcial de arquivos. |
-| `atomic_text(value, target, mode)` | Persiste o estado de forma controlada, evitando alteração parcial de arquivos. |
-| `backup_existing()` | Cria backup dos componentes da UI antes de substituição. |
-| `rollback_folder(folder)` | Restaura diretório salvo quando instalação de UI falha. |
-| `validate_sources()` | Check the distributable UI source without touching the user's system. |
-| `check_installation()` | Read-only preflight; deliberately does not require a running audio service. |
-| `verify_installation()` | Compare the installed UI files to the source package; no modifications. |
-| `launcher_contents()` | Gera conteúdo do lançador da interface. |
-| `desktop_contents()` | Gera atalho de aplicativo para desktop e menus. |
-| `install()` | Instala os arquivos de interface sob diretórios do usuário. |
-| `uninstall()` | Desinstala arquivos gerenciados pela rotina de UI. |
-| `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
-
 ### `ui/interaction_state.py` — Estado de interação
 
 Proteção contra resultados de operações antigas e atualização visual concorrente.
@@ -664,4 +645,4 @@ Transformação do estado do backend em dados exibidos pela interface.
 - A UI contém callbacks aninhados dentro de `start_gui()`; seu ciclo de vida segue a janela GTK, por isso não devem ser chamados diretamente fora dessa função.
 - `pool/` instala configurações permanentes: ele não deve ser invocado pela rotina de Drag & Drop ou a cada login.
 - Futuros módulos devem acrescentar documentação de assinatura, efeitos colaterais, operações de rollback e testes correspondentes neste arquivo.
-- **Inventário:** 412 funções e callbacks Python indexados neste snapshot.
+- **Inventário:** 400 funções e callbacks Python indexados neste snapshot.

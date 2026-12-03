@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """BAM Channel Manager 0.4.0: persistent configuration and app discovery.
 
-These commands never modify audio directly. While engine.py is running, it
-observes the profiles and applies their updates to isolated loopback modules.
+These commands never modify audio directly. The independent backend/controller observes profiles and applies updates to
+direct PipeWire Monitor and Stream bridges.
 """
 import argparse
 import fcntl
@@ -91,7 +91,7 @@ CONFIG_PATH = CONFIG_DIR / 'channels.json'
 PRESENCE_PATH = STATE_DIR / 'presence.json'
 KNOWN_PATH = CONFIG_DIR / 'known-apps.json'
 STOP = False
-BLACKLIST = {'obs', 'obs-studio', 'pipewire', 'pipewire-pulse', 'wireplumber',
+BLACKLIST = {'pipewire', 'pipewire-pulse', 'wireplumber',
              'pactl', 'pacat', 'parec', 'bamctl', 'bam-rust', 'bam-channel-manager',
              'gnome-shell', 'systemd', 'python3'}
 # User-defined or PipeWire-declared application IDs are authoritative.
@@ -169,7 +169,7 @@ def get_app_key(stream):
             continue
         value = raw.strip().lower().rsplit('/', 1)[-1]
         if (value in BLACKLIST or value.startswith('bam_') or value.startswith('bam-')
-                or value.startswith('com.obsproject.') or value == 'com.obsproject.studio'):
+                ):
             return None
     for raw in names:
         if not isinstance(raw, str) or not raw.strip():

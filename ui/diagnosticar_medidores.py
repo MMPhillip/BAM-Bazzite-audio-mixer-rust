@@ -45,7 +45,7 @@ def scan(samples=40, interval=.15, out=print):
     diagnostic = {}
     try:
         meter.start()
-        out('Leitura em tempo real por %.1f s. Reproduza áudio no VLC/Zen.' % (samples * interval))
+        out('Leitura em tempo real por %.1f s. Reproduza áudio em qualquer aplicativo.' % (samples * interval))
         for _ in range(samples):
             time.sleep(interval)
             live = meter.snapshot()

@@ -18,7 +18,9 @@ def pulse_list(what):
     return result
 
 
-def audit(member='zen'):
+def audit(member):
+    if not member:
+        raise ValueError('Informe o identificador do aplicativo a auditar')
     status=transport.snapshot()
     discovery=transport.discover()
     sinks=pulse_list('sinks')
@@ -70,7 +72,7 @@ def audit(member='zen'):
 
 if __name__=='__main__':
     try:
-        raise SystemExit(audit(sys.argv[1] if len(sys.argv)>1 else 'zen'))
+        raise SystemExit(audit(sys.argv[1] if len(sys.argv)>1 else None))
     except (OSError,subprocess.TimeoutExpired,subprocess.CalledProcessError,
             ValueError,KeyError,transport.BAMError) as error:
         print('Não foi possível auditar a rota:',error,file=sys.stderr)
