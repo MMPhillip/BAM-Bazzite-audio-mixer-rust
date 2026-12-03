@@ -1,0 +1,80 @@
+# Instalação, reversão e dispositivos — linha atual
+
+> Instale como usuário normal, **sem sudo**. O projeto não inclui controle privilegiado do kernel nem precisa alterar serviços do sistema.
+
+## Pré-requisitos
+
+- Bazzite/Fedora com PipeWire, pipewire-pulse, WirePlumber, `pactl`, Python 3 e GTK4/PyGObject.
+- Oito sinks do pool `bam_*` corretamente declarados (v0.9.33).
+- Serviços e timers do backend antigo desativados (`bam-rust-*`, `bam-audio.service`, etc.). A branch de arquivo preserva esses códigos apenas para referência.
+
+## 1. Pool permanente
+
+```bash
+python3 pool/instalar-pool.py --check
+# Só se o pool ainda não existir:
+python3 pool/instalar-pool.py --apply
+```
+
+Consulte o `--help` e o README de v0.9.33 antes de alterações. Mudanças da configuração PipeWire podem requerer novo login/reboot. Não remova os oito canais se os outros componentes já os usam.
+
+## 2. Mixer e controlador
+
+```bash
+python3 instalar.py --check
+python3 instalar.py --apply
+```
+
+O instalador cria serviço de usuário `bam-mixer-v0938.service`, configura a interface e tenta inicializar a API **uma vez**. Não ativa o serviço no login. Evite `systemctl --user enable` nesta arquitetura.
+
+## 3. Abrir manualmente / início atrasado
+
+```bash
+systemctl --user start bam-mixer-v0938.service
+~/.local/bin/bam-mixer-v0938
+```
+
+Para automatizar **apenas depois do login gráfico GNOME, aguardando 10 s**:
+
+```bash
+python3 startup/instalar.py --check
+python3 startup/instalar.py --apply
+python3 startup/instalar.py --status
+```
+
+O `startup.py` mantém no máximo uma instância da interface e não cria serviço de boot. Isso não pode corrigir congelamentos observados antes do GDM/login.
+
+## 4. Saída Monitor automática ou manual
+
+```bash
+python3 tools/saida-bam.py --list
+python3 tools/saida-bam.py --auto
+python3 tools/saida-bam.py --status
+# Ou, selecionar identificador exibido na lista:
+python3 tools/saida-bam.py --set 'id_exato_atual'
+```
+
+**Nunca codifique um modelo de headset, browser ou player.** O nome de uma saída pode mudar quando o dispositivo muda o perfil ou após reiniciar.
+
+## 5. OBS
+
+Selecione o monitor `bam_stream_master_v1.monitor` na fonte de captura de áudio do OBS (se disponível). Verifique a origem com `python3 tools/diagnosticar-obs.py`.
+
+## Recuperação / falhas
+
+```bash
+journalctl --user -u bam-mixer-v0938.service -n 80 --no-pager -l
+python3 tools/diagnosticar-rota.py
+python3 tools/saida-bam.py --list
+```
+
+Se não houver som, defina primeiro uma saída física em Configurações do GNOME. Na API, selecione Monitor automático; o controlador deve reconstituir pontes próprias de forma pontual, sem afetar módulos de terceiros. Evite reinicializações repetidas do PipeWire e do GNOME.
+
+## Reversão
+
+```bash
+python3 startup/instalar.py --restore   # apenas se instalado
+python3 instalar.py --rollback
+```
+
+Os arquivos de perfis dos cartões e o pool v0.9.33 permanecem. O `--rollback` do instalador consolidado requer que lançador e arquivos estejam no estado esperado; atualizações futuras devem preservar a capacidade de reversão com backups específicos.

@@ -1,0 +1,24 @@
+# Histórico de desenvolvimento e decisões
+
+- **Até v0.9.32.1 — legado:** BAM Python/GTK acoplado a vários serviços Rust e BAM Dual; houve travamentos na inicialização e conflitos de IDs dos módulos. Código histórico preservado na branch `archive/legacy-rust-2026-11`, não no `main`.
+- **v0.9.33:** oito saídas independentes declaradas no PipeWire; base persistente validada.
+- **v0.9.34–v0.9.36:** testes isolados de pontes Monitor e volumes independentes; ouvir áudio sem chiado validado nas fases simples.
+- **v0.9.37:** integração inicial; consumo e startup problemáticos em alguns testes no desktop.
+- **v0.9.38:** pontes sob demanda, controlador único, GTK e masters.
+- **v0.9.38.1–.3:** correções da API, roteamento genérico e fade de transferência; o fade sozinho não eliminou o chiado.
+- **v0.9.38.4:** **pontes diretas**, retirando barramento intermediário Monitor. A transferência sem chiado foi validada pelo usuário; esta arquitetura é requisito permanente.
+- **v0.9.38.5:** proteção contra Drag & Drop rápido, atualizações concorrentes da UI.
+- **v0.9.38.6:** medidor Stream/OBS apontando para o monitor do master Stream.
+- **v0.9.38.7–.8:** iniciador API e compatibilidade de versões; a aplicação da v0.9.38.8 foi recusada em uma instalação por checagem muito restrita do arquivo systemd.
+- **v0.9.38.9:** opcional XDG autostart GNOME, aguardando 10 segundos após login; não confundir com boot pré-login.
+- **v0.9.38.10:** seletor de saída Monitor automática/manual, recuperação de dispositivo renomeado/desconectado e pontes para fluxos enviados por apps externos. Testes de código aprovados; validação de áudio no Bazzite real ainda pendente.
+
+## Regras atuais de contribuição
+
+1. **Não reintroduzir dependência específica** de G435, Zen, VLC, Discord, Firefox ou qualquer outro programa/dispositivo.
+2. **Não reintroduzir dupla ponte Monitor**, pontes intermediárias persistentes nem serviços antigos.
+3. **Não tratar os 8 `bam_*` como exclusivos de apps**; são destinos técnicos configuráveis.
+4. **Não iniciar a API no GRUB/Plymouth**; inicialização opcional apenas após login GNOME +10 s.
+5. **Preservar controle dos faders durante arraste**; correções não devem recriar latência percebida nem 'efeito chiclete'.
+6. **Respeitar saídas escolhidas por apps terceiros**, inclusive fluxos diferentes do mesmo processo.
+7. **Mensurar regressões**; testes simulados não substituem validação em PipeWire real.

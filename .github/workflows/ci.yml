@@ -1,72 +1,16 @@
-name: BAM Rust CI
+name: BAM Python static CI
 on:
   push:
   pull_request:
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  core:
-    name: Core tests (no native dependencies)
+  syntax-and-unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Run unit tests
-        run: cargo test --all-targets
-      - name: Build release binaries
-        run: cargo build --release
-  pipewire:
-    name: Native PipeWire compile and isolated runtime
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install native headers and headless PipeWire runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config pipewire-bin libpipewire-0.3-modules libpulse-dev pipewire-pulse pulseaudio-utils wireplumber dbus
-      - name: Test native feature
-        run: cargo test --all-targets --features native,pulse
-      - name: Build native release
-        run: cargo build --release --features native,pulse
-      - name: Verify native pulse control dry-run
-        run: |
-          ./target/release/bam-pulse-control gain 4 0.65
-          ./target/release/bam-pulse-control mute 4 false
-          if ./target/release/bam-pulse-control gain 4 NaN; then exit 1; fi
-          if ./target/release/bam-pulse-control mute 4 maybe; then exit 1; fi
-      - name: Verify dry-run mode
-        run: |
-          ./target/release/bam-node-control gain 15 0.7
-          ./target/release/bam-node-control mute 15 true
-          if ./target/release/bam-node-control gain 15 NaN; then exit 1; fi
-          if ./target/release/bam-node-control mute 15 maybe; then exit 1; fi
-      - name: Compile experimental SPA encoder
-        run: cc -std=gnu11 -Wall -Wextra $(pkg-config --cflags libspa-0.2) -c native/props.c -o /tmp/bam-props.o
-      - name: Test SPA Props decoding without a running audio server
-        run: |
-          cc -std=gnu11 -Wall -Wextra -Werror $(pkg-config --cflags libspa-0.2) tests/observe.c -o /tmp/bam-observe
-          /tmp/bam-observe
-      - name: Compile synthetic playback stream for isolated test
-        run: cc -std=gnu11 -Wall -Wextra -Werror tests/synthetic_stream.c -o /tmp/bam-ci-stream $(pkg-config --cflags --libs libpipewire-0.3)
-      - name: Verify real isolated PipeWire stream, readback and reconnect
-        run: python3 tests/pipewire_lifecycle.py ./target/release/bam-daemon /tmp/bam-ci-stream
-      - name: Build isolated PulseAudio-compatible silent source
-        run: cc -std=gnu11 -Wall -Wextra -Werror tests/pulse_silent_stream.c -o /tmp/bam-pulse-ci-stream $(pkg-config --cflags --libs libpulse-simple)
-      - name: Verify native Dual Mix, headset monitor, OBS source and cleanup
-        run: dbus-run-session -- python3 tests/pulse_lifecycle.py ./target/release/bam-pulse-control /tmp/bam-pulse-ci-stream ./target/release/bam-daemon
-      - name: Archive experimental native binaries
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: bam-rust-alpha-native-linux-x86_64
-          path: |
-            target/release/bam-daemon
-            target/release/bam-discover
-            target/release/bam-node-control
-            target/release/bam-pulse-control
-            target/release/bamctl
-          if-no-files-found: error
+          python-version: '3.13'
+      - name: Syntax
+        run: python -m compileall -q backend ui startup pool tools
+      - name: Pure-Python tests (no PipeWire runtime)
+        run: python -m unittest discover -s tests -v

@@ -1,0 +1,37 @@
+# Arquitetura atual — BAM v0.9.38.10
+
+## Camadas
+
+1. **Pool persistente v0.9.33:** `pipewire-pulse.conf.d` expõe oito `module-null-sink` nomeados `bam_*`, independentemente do GTK e da API. Sua função é manter destinos estáveis para aplicativos e softwares externos, não encaminhar diretamente áudio ao headset.
+2. **Controlador `backend/core.py`:** descobre sinks/sink-inputs do PipeWire dinamicamente, resolve a saída Monitor (automática/manual), gerencia conexões `module-loopback`, volumes, estado e canais; seu código não deve depender do nome de um programa nem do fabricante de um dispositivo.
+3. **API local `backend/server.py`:** socket UNIX por usuário em `$XDG_RUNTIME_DIR/bam-mixer-v0938/control.sock`; aceita requisições JSON terminadas por `\n` e responde com `{"ok": ..., "data": ...}` ou erro. Não expõe serviço de rede.
+4. **Interface `ui/`:** GTK4, comunicação por socket, leitores de medidor e captura, Drag & Drop e controles de Masters/entrada/saída.
+5. **Startup opcional `startup/`:** desktop entry do GNOME só após login, aguarda 10 s, inicia serviço uma vez e abre a UI somente com API pronta. A configuração do pool é separada deste autostart.
+
+## Fluxo de áudio
+
+```text
+Aplicativo/stream externo -> bam_* (pool permanente)
+                                   |-- [loopback Monitor direto] -> saída física selecionada
+                                   +-- [loopback Stream direto]  -> bam_stream_master_v1 -> OBS (monitor)
+```
+
+**Não usar** a antiga cascata com barramento Monitor intermediário. Sua substituição pelas pontes diretas foi validada pelo usuário após chiado nas trocas de canal.
+
+## Requisitos de desenho
+
+- Cartões são nomes livres; `bam_browser` é um ID técnico de compatibilidade, não uma regra para navegadores.
+- Uma mesma aplicação pode ter fluxos em múltiplas saídas virtuais; configurações feitas em softwares externos devem ser respeitadas.
+- O Monitor pode seguir a saída padrão do sistema ou uma escolha manual selecionada dentre as saídas PipeWire atuais. Identificadores temporariamente ausentes não podem derrubar a API.
+- A ativação de pontes acompanha fluxos ativos; evitar pontes ociosas persistentes e varreduras apertadas.
+- Evitar alteração de `default-sink`, reinício de PipeWire e serviços antigos a partir da UI.
+- Nunca criar `Restart=always` ou timers de recuperação persistentes.
+- Mover canal deve ser robusto para mudanças rápidas e preservar o volume de cada canal de áudio.
+
+## Integração OBS
+
+No OBS, selecione o monitor de `bam_stream_master_v1` como fonte de áudio Stream. A captura depende do módulo ativo e da seleção na interface; o Microfone é um fluxo independente selecionável.
+
+## Estado persistente
+
+O backend guarda perfis e preferências sob os diretórios de configuração do usuário e arquivos de runtime sob `$XDG_RUNTIME_DIR`. O autostart tem registros em `~/.local/state/bam-startup-v09389/startup.log`. Os módulos do pool são definidos no PipeWire, não criados pelo processo BAM.
