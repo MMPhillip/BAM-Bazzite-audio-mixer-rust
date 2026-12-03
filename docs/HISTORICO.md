@@ -15,6 +15,8 @@
 
 - **Manutenção pós-consolidação de v0.9.38.10:** remoção de chamadas legadas não utilizadas a `bamctl` na interface; fontes do medidor agora verificadas diretamente no PipeWire; fallback da API não procura socket Rust antigo; diagnóstico de desempenho sem nomes pré-definidos de aplicativos. **Não altera** a topologia das pontes diretas.
 
+- **v0.9.38.11 (candidata):** a descoberta do medidor geral Monitor usa a saída física efetivamente selecionada no BAM (campo `master_status.name`) e valida sua fonte `.monitor`; alterações de seleção disparam nova descoberta sem bloquear a interface. A conexão da API já utiliza o socket v0.9.38. Testes unitários incluídos. A troca física e a atualização de uma instalação com hotfixes locais ainda exigem validação no Bazzite.
+
 ## Regras atuais de contribuição
 
 1. **Não reintroduzir dependência específica** de G435, Zen, VLC, Discord, Firefox ou qualquer outro programa/dispositivo.

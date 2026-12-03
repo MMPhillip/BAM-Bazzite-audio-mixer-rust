@@ -1808,11 +1808,13 @@ def start_gui():
                     self.master_scale.set_sensitive(False)
                     self.master_value.set_text('—')
                     self.active_monitor_name = None
+                    self.meter_service.set_monitor_sink(None)
                     self.master_device.set_text('Saída indisponível')
                     self.master_device.set_tooltip_text('Selecione uma saída de monitoração na caixa')
                     return
                 self.master_scale.set_sensitive(True)
                 self.active_monitor_name = master.get('name')
+                self.meter_service.set_monitor_sink(self.active_monitor_name)
                 self.active_monitor_mode = master.get('mode') or 'manual'
                 description = str(master.get('description') or master.get('name') or 'Saída Monitor')
                 if master.get('fallback_active'):

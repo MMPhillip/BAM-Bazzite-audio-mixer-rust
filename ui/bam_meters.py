@@ -105,6 +105,30 @@ def discover_sources():
         return {}
 
 
+
+def discover_monitor_source(sink_name):
+    """Read the selected physical Monitor output, never the system default.
+
+    The GUI obtains this sink name from the authenticated BAM master_status
+    response. No volume, default-sink or PipeWire graph operation is performed.
+    """
+    if (not isinstance(sink_name, str) or not sink_name
+            or len(sink_name) > 256 or sink_name.startswith(('bam_', 'bam-'))):
+        return {}
+    expected = sink_name + '.monitor'
+    try:
+        sinks = json.loads(run_readonly(['pactl', '-f', 'json', 'list', 'sinks']))
+        sources = json.loads(run_readonly(['pactl', '-f', 'json', 'list', 'sources']))
+        if not isinstance(sinks, list) or not isinstance(sources, list):
+            return {}
+        candidates = [source for source in sources if isinstance(source, dict)
+                      and source.get('name') == expected]
+        found = sources_for_outputs({'monitor': sink_name}, sinks, candidates)
+        return {'monitor': expected} if found.get('monitor') == expected else {}
+    except (OSError, ValueError, UnicodeError, ProbeError, TypeError, KeyError):
+        return {}
+
+
 def channel_sink_name(app, sink_name):
     """Validate a fixed BAM pool sink exposed in the API snapshot.
 
@@ -365,6 +389,7 @@ class MeterService:
         self.channel_targets = {}
         self.resolved_targets = {}
         self.channel_sinks = {}
+        self.monitor_sink = None  # active BAM-selected physical output; never inferred
         self.resolved_sinks = {}
         self.failed_sources = {}  # source -> next allowed retry time
         self.status = 'procurando fontes' if self.binary else 'parec/pacat indisponível'
@@ -376,6 +401,16 @@ class MeterService:
         if self.binary:
             self.thread.start()
             self.channel_thread.start()
+
+    def set_monitor_sink(self, sink_name):
+        """Update the Monitor meter target after BAM confirms the physical output."""
+        safe = sink_name if isinstance(sink_name, str) and sink_name else None
+        with self.lock:
+            changed = safe != self.monitor_sink
+            if changed:
+                self.monitor_sink = safe
+        if changed:
+            self.master_rescan_event.set()
 
     def set_channel_targets(self, targets):
         """Update only the currently visible, healthy application channels.
@@ -456,6 +491,10 @@ class MeterService:
                 mapping = self.discover()
                 if not isinstance(mapping, dict):
                     mapping = {}
+                with self.lock:
+                    selected_monitor = self.monitor_sink
+                if selected_monitor:
+                    mapping.update(discover_monitor_source(selected_monitor))
             except (OSError, ValueError, subprocess.SubprocessError, UnicodeError, KeyError):
                 mapping = {}
             if self.stop_event.is_set():

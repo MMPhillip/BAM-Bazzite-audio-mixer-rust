@@ -36,6 +36,40 @@ class FrontendIndependenceTests(unittest.TestCase):
     def test_meter_rejects_legacy_per_app_sink(self):
         self.assertFalse(bam_meters.channel_sink_name('example.app','bam_cm_example_app_12345678'))
         self.assertTrue(bam_meters.channel_sink_name('example.app','bam_browser'))
+    def test_monitor_meter_follows_selected_physical_output(self):
+        name = 'alsa_output.usb-Example_Headphones.analog-stereo'
+        sinks = [{'name': name, 'index': 91, 'monitor_source': name + '.monitor'}]
+        sources = [{'name': name + '.monitor', 'index': 92,
+                    'monitor_of_sink_name': name}]
+        with patch.object(bam_meters, 'run_readonly',
+                          side_effect=[__import__('json').dumps(sinks),
+                                       __import__('json').dumps(sources)]):
+            self.assertEqual(bam_meters.discover_monitor_source(name),
+                             {'monitor': name + '.monitor'})
+
+    def test_monitor_meter_rejects_unrelated_or_missing_source(self):
+        name = 'alsa_output.usb-Example_Headphones.analog-stereo'
+        self.assertEqual(bam_meters.discover_monitor_source('bam_browser'), {})
+        sinks = [{'name': name, 'index': 91}]
+        sources = [{'name': name + '.monitor',
+                    'monitor_of_sink_name': 'another_sink'}]
+        with patch.object(bam_meters, 'run_readonly',
+                          side_effect=[__import__('json').dumps(sinks),
+                                       __import__('json').dumps(sources)]):
+            self.assertEqual(bam_meters.discover_monitor_source(name), {})
+
+    def test_master_monitor_selection_wakes_discovery(self):
+        meter = bam_meters.MeterService(which=lambda _: None)
+        meter.set_monitor_sink('alsa_output.test')
+        self.assertEqual(meter.monitor_sink, 'alsa_output.test')
+        self.assertTrue(meter.master_rescan_event.is_set())
+        meter.master_rescan_event.clear()
+        meter.set_monitor_sink('alsa_output.test')
+        self.assertFalse(meter.master_rescan_event.is_set())
+        meter.set_monitor_sink(None)
+        self.assertIsNone(meter.monitor_sink)
+        self.assertTrue(meter.master_rescan_event.is_set())
+
     def test_ui_runtime_does_not_reference_bamctl(self):
         for name in ('bam_transport.py','bam_meters.py','bam_output_devices.py',
                      'bam_source_discovery.py','bam_ui.py'):

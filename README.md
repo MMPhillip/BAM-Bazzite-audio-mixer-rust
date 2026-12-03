@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha atual: v0.9.38.10 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.11 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -12,9 +12,10 @@ O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor**
 - **Roteamento genérico:** detecção dinâmica por identificadores PipeWire, sem hardcode de navegador, player, dispositivo ou headset. Apps podem escolher individualmente um canal virtual, mesmo que o processo possua outros fluxos em outro canal.
 - **Entrada no GNOME:** inicialização opcional 10 segundos **após** o início da sessão gráfica, sem iniciar serviço no boot ou `Restart=always` (v0.9.38.9).
 - **Restauração da saída:** modo automático ou manual, seleção dinâmica, fallback temporário para dispositivos desconectados e recuperação de pontes (v0.9.38.10).
+- **Medidor Monitor físico (v0.9.38.11):** segue a saída efetivamente escolhida no BAM via `master_status`, mesmo quando diferente do dispositivo padrão do GNOME; o Stream continua monitorando `bam_stream_master_v1.monitor`.
 - **Higiene pós-consolidação:** fonte do medidor e dispositivos da UI não executam `bamctl`; fallback do socket aponta para a API atual; diagnóstico de CPU identifica processos dinamicamente. Testes de regressão adicionados.
 
-**Atenção:** funcionalidade observada no computador de desenvolvimento não implica suporte garantido a todas as versões do PipeWire/GTK. A v0.9.38.10 ainda precisa ser validada integralmente em hardware real. O código aqui é um snapshot consolidado; NÃO é uma atualização automática de instalações já modificadas por hotfixes.
+**Atenção:** funcionalidade observada no computador de desenvolvimento não implica suporte garantido a todas as versões do PipeWire/GTK. A v0.9.38.11 ainda precisa de validação no hardware real para troca dinâmica de saída. A v0.9.38 anterior foi utilizada em live de 17 minutos com áudio, faders, roteamento e medidores funcionais. O código aqui é um snapshot consolidado; NÃO é uma atualização automática de instalações já modificadas por hotfixes.
 
 ## Instalação de desenvolvimento (Bazzite GNOME / Wayland)
 
@@ -37,6 +38,10 @@ Para reverter, restaure **primeiro** o autostart opcional com `python3 startup/i
 ## Contribuir
 
 Código-fonte da linha atual em `backend/`, `ui/`, `pool/`, `startup/` e `tools/`.
-Validações estáticas e testes sem hardware: `python3 -m compileall -q backend ui pool startup tools` e `python3 -m unittest discover -s tests -v` (30 testes nesta revisão).
+Validações estáticas e testes sem hardware: `python3 -m compileall -q backend ui pool startup tools` e `python3 -m unittest discover -s tests -v` (inclui testes de descoberta do Monitor nesta revisão).
 
 Nenhum caminho obrigatório para G435, Zen, VLC, Discord ou outro aplicativo/dispositivo deve ser introduzido.
+
+## Atualização a partir de instalações em uso
+
+Não execute `instalar.py --apply` sobre uma instalação existente: o instalador é conservador e recusa sobrescrever. Em especial, uma UI legada em `~/.local/share/bam-rust/ui` pode conter correções de live que não estão nesta árvore. Faça backup e compare os arquivos instalados antes de qualquer migração. Esta branch é uma versão candidata: não substitui nem reinicia o backend em execução.
