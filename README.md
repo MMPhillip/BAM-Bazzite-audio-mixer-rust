@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.19 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.20 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -51,6 +51,12 @@ systemctl --user start bam-mixer-v0938.service
 ```
 
 O bootstrap executa o atualizador sucessivo com código correspondente à versão baixada, valida entradas ZIP contra caminhos maliciosos/links simbólicos e não reinicia áudio ou serviços por conta própria. **Execute `--upgrade` somente após `--check` bem-sucedido.** Se a versão já estiver instalada ou houver alteração não prevista, a pré-checagem recusa a operação. Backups e histórico continuam sob responsabilidade de `bam-upgrade-repeatable.py`.
+
+## Recuperação da API com perfil antigo (v0.9.38.20)
+
+Uma associação antiga de `gnome-shell` no canal Game fazia o serviço encerrar com `Protected/internal app: it cannot become a channel`, e a interface exibia `API OFFLINE`. A partir desta versão, o backend detecta apenas associações de aplicativos internos proibidos, cria uma **cópia exata do perfil original** (`channels.before-protected-fix-*.json`) e remove somente esses membros. Mantém identidade, nome, slot, volume e os outros aplicativos de cada canal. O importador de perfis legados também filtra membros internos sem modificar o perfil de origem. Configurações não relacionadas ou malformadas continuam sujeitas à validação estrita, sem sobrescrever dados silenciosamente.
+
+**Importante:** a atualização de código não inicia ou reinicia serviços. Para instalações com API offline, feche a interface, execute o atualizador da versão e só então reinicie manualmente `bam-mixer-v0938.service`. A correção ainda requer teste no Bazzite real.
 
 ## Estado do projeto
 
