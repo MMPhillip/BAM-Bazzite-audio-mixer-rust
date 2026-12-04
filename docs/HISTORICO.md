@@ -17,6 +17,8 @@
 
 - **v0.9.38.11 (candidata):** a descoberta do medidor geral Monitor usa a saída física efetivamente selecionada no BAM (campo `master_status.name`) e valida sua fonte `.monitor`; alterações de seleção disparam nova descoberta sem bloquear a interface. A conexão da API já utiliza o socket v0.9.38. Testes unitários incluídos. A troca física e a atualização de uma instalação com hotfixes locais ainda exigem validação no Bazzite.
 
+- **v0.9.38.12 (candidata):** recuperação pós-login limitada aos 90 segundos iniciais, a cada 2 segundos, para restabelecer pontes Monitor/Stream quando `bam_*` recebe áudio mas a assinatura de eventos não viu a conexão. Reparo manual por reseleção do Monitor validado; automatização aguarda confirmação no Bazzite.
+
 ## Regras atuais de contribuição
 
 1. **Não reintroduzir dependência específica** de G435, Zen, VLC, Discord, Firefox ou qualquer outro programa/dispositivo.

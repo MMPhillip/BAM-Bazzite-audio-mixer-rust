@@ -76,18 +76,36 @@ def watch_audio():
             return
 
 def reconcile():
+    """Respond to events immediately; recover lost cold-login events.
+
+    After a reboot the output or app may appear before pactl subscribe
+    attaches. During the first 90 s, retry reconciliation every 2 s.
+    Afterwards, no periodic device scan remains.
+    """
+    cold_login_deadline = time.monotonic() + 90.0
+    next_cold_login_probe = time.monotonic()
     while not closing.is_set():
-        woke=controller.route_wake.wait(timeout=1)
-        if woke:
-            controller.route_wake.clear()
-            time.sleep(.15)
+        woke = controller.route_wake.wait(timeout=0.5)
+        if closing.is_set():
+            break
+        now = time.monotonic()
+        cold_login_probe = (not woke and now < cold_login_deadline
+                            and now >= next_cold_login_probe)
+        if woke or cold_login_probe:
+            if woke:
+                controller.route_wake.clear()
+                time.sleep(.15)
+            if now < cold_login_deadline:
+                next_cold_login_probe = time.monotonic() + 2.0
             try:
                 controller.refresh_monitor_target()
+                # This recreates bridge pairs for streams already in bam_*.
                 controller.route_apps()
             except (AudioError,ValueError,OSError) as e:
                 print('Roteamento/dispositivo de evento indisponível:',str(e)[:160],flush=True)
         else:
-            try:controller.reap_idle_bridges()
+            try:
+                controller.reap_idle_bridges()
             except (AudioError,ValueError,OSError) as e:
                 print('Ponte ociosa não removida:',str(e)[:160],flush=True)
 
