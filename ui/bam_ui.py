@@ -20,6 +20,10 @@ import bam_microphone_meter
 import ui_preferences
 import app_picker_model
 import app_events
+from gtk_change_guard import (
+    set_text_if_changed, set_tooltip_if_changed, set_active_if_changed,
+    set_sensitive_if_changed, set_value_if_changed, set_class_if_changed,
+)
 from viewmodel import ordered_channels, new_applications, linked_value, link_anchor
 from drag_model import drag_payload, parse_payload, reorder, reconcile_order, LiveCardDrag
 from interaction_state import FaderConvergence, project_associations
@@ -28,7 +32,7 @@ from interaction_state import FaderConvergence, project_associations
 # the already-running BAM window. Audio still uses the EXISTING working API.
 APP_ID = ('io.github.bam.AudioMixer.preview0937'
           if os.environ.get('BAM_UI_PREVIEW') == '1' else 'io.github.bam.AudioMixer.v0938')
-VERSION = '0.9.38.10'
+VERSION = '0.9.38.16'
 
 # The Control API 0.5.0 safety extension is required for staged channel creation.
 CSS = r'''
@@ -779,8 +783,8 @@ def start_gui():
             self.suppress = True
             try:
                 name = str(channel.get('name') or self.key)
-                self.name.set_text(name)
-                self.name.set_tooltip_text('Nome do canal: ' + name)
+                set_text_if_changed(self.name, name)
+                set_tooltip_if_changed(self.name, 'Nome do canal: ' + name)
                 apps = channel_apps(channel)
                 if apps != self.displayed_apps:
                     clear_box(self.apps_row)
@@ -797,9 +801,8 @@ def start_gui():
                         make_drag_source(item, 'app', app_key)
                         self.apps_row.append(item)
                     self.displayed_apps = apps
-                self.remove_css_class('bam-channel-staged')
-                if not channel.get('enabled', True):
-                    self.add_css_class('bam-channel-staged')
+                set_class_if_changed(self, 'bam-channel-staged',
+                                     not channel.get('enabled', True))
                 saved = {field: max(0, min(100, int(channel.get(field, 100))))
                          for field in self.scale}
                 visible = self.gain_fence.reconcile(saved,
@@ -810,16 +813,16 @@ def start_gui():
                     if field in self.pending:
                         continue
                     val = visible[field]
-                    self.scale[field].set_value(val)
+                    set_value_if_changed(self.scale[field], val)
                     self.last[field] = val
                     if val > 0:
                         self.last_nonzero[field] = val
-                    self.values[field].set_text(f'{val}%')
+                    set_text_if_changed(self.values[field], f'{val}%')
                 if 'monitor_volume' not in self.pending:
-                    self.monitor_button.set_active(self.last['monitor_volume'] > 0)
+                    set_active_if_changed(self.monitor_button, self.last['monitor_volume'] > 0)
                 if 'stream_enabled' not in self.pending:
-                    self.stream_button.set_active(bool(channel.get('stream_enabled', False)))
-                self.scale['stream_volume'].set_sensitive(self.stream_button.get_active())
+                    set_active_if_changed(self.stream_button, bool(channel.get('stream_enabled', False)))
+                set_sensitive_if_changed(self.scale['stream_volume'], self.stream_button.get_active())
                 self.update_gain_meters()
             finally:
                 self.suppress = False
@@ -1796,8 +1799,8 @@ def start_gui():
                     queued=self.stream_master_queued is not None)['volume']
                 self.stream_master_pending = bool(self.stream_master_guard.desired)
                 if not self.stream_master_pending:
-                    self.stream_master_scale.set_value(visible)
-                    self.stream_master_value.set_text(f'{visible}%')
+                    set_value_if_changed(self.stream_master_scale, visible)
+                    set_text_if_changed(self.stream_master_value, f'{visible}%')
             finally:
                 self.stream_master_suppress = False
 
@@ -1819,8 +1822,8 @@ def start_gui():
                 description = str(master.get('description') or master.get('name') or 'Saída Monitor')
                 if master.get('fallback_active'):
                     description += ' (temporária)'
-                self.master_device.set_text(description)
-                self.master_device.set_tooltip_text('Destino Monitor atual: ' + str(master.get('name') or '?') +
+                set_text_if_changed(self.master_device, description)
+                set_tooltip_if_changed(self.master_device, 'Destino Monitor atual: ' + str(master.get('name') or '?') +
                     (' | Saída preferida indisponível: ' + str(master.get('preferred_name'))
                      if master.get('fallback_active') else ''))
                 observed = max(0, min(100, int(master.get('volume', 100))))
@@ -1829,8 +1832,8 @@ def start_gui():
                     queued=self.master_queued is not None)['volume']
                 self.master_pending = bool(self.master_guard.desired)
                 if not self.master_pending:
-                    self.master_scale.set_value(visible)
-                    self.master_value.set_text(f'{visible}%')
+                    set_value_if_changed(self.master_scale, visible)
+                    set_text_if_changed(self.master_value, f'{visible}%')
             finally:
                 self.master_suppress = False
 
@@ -1857,13 +1860,12 @@ def start_gui():
             self.sync_master(master)
             self.sync_stream_master(master.get('stream') if isinstance(master, dict) else None)
             service = str(status.get('service', 'unknown'))
-            self.connection.set_text('● MOTOR ATIVO' if service == 'active' else '● MOTOR INATIVO')
-            self.connection.remove_css_class('bam-offline')
-            self.connection.remove_css_class('bam-online')
-            self.connection.add_css_class('bam-online' if service == 'active' else 'bam-offline')
+            set_text_if_changed(self.connection, '● MOTOR ATIVO' if service == 'active' else '● MOTOR INATIVO')
+            set_class_if_changed(self.connection, 'bam-online', service == 'active')
+            set_class_if_changed(self.connection, 'bam-offline', service != 'active')
             if status.get('audio_error'):
                 self.notice('Atenção: ' + str(status['audio_error'])[:220], error=True)
-            self.add_counter.set_text(f"{len(status.get('channels', []))}/8 canais criados")
+            set_text_if_changed(self.add_counter, f"{len(status.get('channels', []))}/8 canais criados")
             channels = ordered_channels(status.get('channels', []))
             self.authoritative_channels = {c['app']: c for c in channels}
             # Retire preview only after the API acknowledged the saved
@@ -1878,7 +1880,7 @@ def start_gui():
                     self.transfer_saved.discard(member)
             self.channels = project_associations(self.authoritative_channels,
                                                  self.transfer_preview)
-            self.channel_count.set_text(f'{len(channels)}/8 CANAIS')
+            set_text_if_changed(self.channel_count, f'{len(channels)}/8 CANAIS')
             for key in list(self.cards):
                 if key not in self.channels:
                     card = self.cards.pop(key)

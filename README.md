@@ -1,8 +1,14 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.15 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.16 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
+
+## Otimização da interface (v0.9.38.16)
+
+A sincronização de status a cada 2 segundos evita chamadas GTK redundantes quando nomes, textos, volumes, estado dos botões e classes CSS permanecem iguais. São alterações apenas de apresentação: o caminho imediato dos faders, o motor PipeWire, as capturas de medidores e o Drag & Drop não foram modificados. Testes de não-operação validam o comportamento sem GTK. Ainda é necessária medição no hardware real; esta revisão não garante a eliminação de travamentos do GNOME.
+
+**Próxima etapa arquitetural:** concluir e estabilizar esta linha Python/GTK4 antes de criar repositório independente para motor Rust. Não há migração Rust nesta versão.
 
 ## Estado do projeto
 
