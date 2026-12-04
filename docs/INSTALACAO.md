@@ -17,6 +17,17 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 
 O arquivo contém somente configurações pessoais permitidas e seus hashes. A restauração não substitui perfis existentes, não executa com serviço BAM ativo e não instala o aplicativo nem o pool de sinks. Para um sistema limpo, instale primeiro os arquivos do BAM e o pool e restaure perfis antes de iniciar o controlador.
 
+## Instalação unificada em sistema limpo (v0.9.38.14)
+
+```bash
+python3 tools/bam-deploy.py --check
+python3 tools/bam-deploy.py --install-fresh
+```
+
+O instalador prepara pool, backend, UI, serviço de usuário, atalho e autostart GNOME, sem habilitar o controlador no boot nem iniciar o PipeWire. Requer novo login/boot para disponibilizar os oito sinks; o GNOME inicia o BAM após 10 segundos da sessão.
+
+**Não use esta opção sobre um BAM existente:** arquivos conhecidos, atalhos e unidades em conflito fazem a instalação ser recusada. O script não remove diretórios antigos nem tenta resolver serviços legados automaticamente. Depois de parar a API, pode ser revertido com `python3 tools/bam-deploy.py --rollback`, somente se todos os arquivos forem idênticos aos instalados.
+
 ## Pré-requisitos
 
 - Bazzite/Fedora com PipeWire, pipewire-pulse, WirePlumber, `pactl`, Python 3 e GTK4/PyGObject.
