@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.13 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.14 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -36,6 +36,23 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 ```
 
 A restauração **não sobrescreve arquivos de perfis já existentes** nem executa com o controlador ativo. Em uma instalação nova, restaure antes de iniciar o serviço; se já houver perfis, preserve-os e faça a migração manual. O identificador de saída Monitor física pode mudar após a reinstalação: revise a seleção no BAM. O modo backup não altera o PipeWire ou a UI.
+
+## Instalação unificada **limpa** (v0.9.38.14)
+
+Use em um Bazzite recém-instalado ou numa sessão sem instalação BAM anterior:
+
+```bash
+python3 tools/bam-deploy.py --check
+python3 tools/bam-deploy.py --install-fresh
+```
+
+Esta instalação prepara os oito sinks do PipeWire, o backend, a UI, a unidade de usuário, o lançador, o atalho de menu e o autostart GNOME +10 segundos em uma única operação, **sem iniciar/reiniciar PipeWire ou alterar o default de áudio**. O pool entra em vigor no próximo login/boot. O serviço do BAM não fica habilitado no default.target. Para reverter com o BAM desligado:
+
+```bash
+python3 tools/bam-deploy.py --rollback
+```
+
+**Proteção importante:** essa opção não é um atualizador in-place. Se já houver qualquer arquivo controlado por outra instalação, a pré-checagem bloqueia em vez de sobrescrevê-lo. Configurações pessoais permanecem intocadas, inclusive na reversão. Em instalação limpa com perfis portáteis, faça a importação do ZIP antes de iniciar o controlador. Para instalações existentes, mantenha o procedimento antigo ou faça uma migração assistida após backup.
 
 ## Instalação de desenvolvimento (Bazzite GNOME / Wayland)
 
