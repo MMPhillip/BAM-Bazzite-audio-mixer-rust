@@ -45,6 +45,10 @@ def inventory(root):
     for path in sorted(root.rglob("*")):
         if path.is_symlink():
             raise UpgradeError("Link simbólico encontrado, atualização recusada: " + str(path))
+        # Python regenerates bytecode after the first run; it is not a
+        # user-modified source and must not make rollback impossible.
+        if "__pycache__" in path.relative_to(root).parts or path.suffix in (".pyc", ".pyo"):
+            continue
         if path.is_file():
             relative = str(path.relative_to(root))
             content = path.read_bytes()
