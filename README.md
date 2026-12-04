@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.11 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.12 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -12,6 +12,7 @@ O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor**
 - **Roteamento genérico:** detecção dinâmica por identificadores PipeWire, sem hardcode de navegador, player, dispositivo ou headset. Apps podem escolher individualmente um canal virtual, mesmo que o processo possua outros fluxos em outro canal.
 - **Entrada no GNOME:** inicialização opcional 10 segundos **após** o início da sessão gráfica, sem iniciar serviço no boot ou `Restart=always` (v0.9.38.9).
 - **Restauração da saída:** modo automático ou manual, seleção dinâmica, fallback temporário para dispositivos desconectados e recuperação de pontes (v0.9.38.10).
+- **Recuperação pós-login (v0.9.38.12):** eventos PipeWire reparam pontes imediatamente; nos primeiros 90 segundos, uma reconciliação a cada 2 segundos cobre eventos perdidos no início. Sem varredura permanente ou reinício do PipeWire.
 - **Medidor Monitor físico (v0.9.38.11):** segue a saída efetivamente escolhida no BAM via `master_status`, mesmo quando diferente do dispositivo padrão do GNOME; o Stream continua monitorando `bam_stream_master_v1.monitor`.
 - **Higiene pós-consolidação:** fonte do medidor e dispositivos da UI não executam `bamctl`; fallback do socket aponta para a API atual; diagnóstico de CPU identifica processos dinamicamente. Testes de regressão adicionados.
 
