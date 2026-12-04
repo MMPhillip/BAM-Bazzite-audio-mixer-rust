@@ -37,6 +37,11 @@ class UpgradeTests(unittest.TestCase):
         self.patcher1 = patch.object(up.os, "geteuid", return_value=1000)
         self.patcher1.start()
         self.addCleanup(self.patcher1.stop)
+        # Legacy updater tests target its original snapshot regardless of the
+        # current release's VERSION.txt; real CLI retains strict validation.
+        self.source_patch = patch.object(up, "sources", return_value=None)
+        self.source_patch.start()
+        self.addCleanup(self.source_patch.stop)
         self.patcher2 = patch.object(up, "check_inactive", return_value=True)
         self.mock_stopped = self.patcher2.start()
         self.addCleanup(self.patcher2.stop)

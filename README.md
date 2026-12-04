@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.17 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.18 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -13,6 +13,23 @@ A sincronização de status a cada 2 segundos evita chamadas GTK redundantes qua
 ## Medidores eficientes (v0.9.38.17)
 
 O frame clock continua lendo os picos medidos em tempo real. Uma atualização do desenho GTK só é solicitada quando muda o número de LEDs visivelmente acesos; variações menores não provocam pintura redundante. O valor mais recente do pico continua disponível para o desenho seguinte. Quando o áudio silencia e a barra muda, ela apaga imediatamente. Não há redução artificial da taxa de leitura, nem alterações em faders, Drag & Drop, API ou PipeWire. Testes independentes de hardware verificam a regra visual. Ganho efetivo de CPU ainda depende de validação no Bazzite.
+
+## Atualização sucessiva sem perder backups (v0.9.38.18)
+
+**Novo comando:** `tools/bam-upgrade-repeatable.py` substitui `tools/bam-upgrade.py` para atualizações a partir desta versão. O atualizador antigo continua no repositório exclusivamente para reversão de sua própria transação legada; não o use para a v0.9.38.18.
+
+Feche a janela BAM, pare o serviço e faça um backup portátil dos perfis. Então:
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 tools/bam-upgrade-repeatable.py --check
+python3 tools/bam-upgrade-repeatable.py --upgrade
+systemctl --user start bam-mixer-v0938.service
+```
+
+Cada nova atualização guarda uma cópia integral verificada em `~/.local/state/bam-upgrade-v0938/transactions/VERSAO/previous-app`. O manifesto antigo `upgrade-manifest.json` e o backup legado `previous-app` são preservados. `--history` mostra as transações, e `--rollback` restaura **somente a atualização sucessiva mais recente**, validando hashes antes de modificar qualquer arquivo. Faça rollback apenas após fechar a UI e parar o serviço. A ferramenta não altera o pool, PipeWire, masters, GNOME nem os perfis pessoais.
+
+O teste em Bazzite real ainda está pendente; simulações de GitHub Actions não provam ausência de falhas na máquina.
 
 ## Estado do projeto
 

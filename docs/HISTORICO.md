@@ -38,3 +38,8 @@ Redução de setters GTK redundantes em sincronização de canais e masters a ca
 ## v0.9.38.17 — medidores, pintura sob demanda
 
 Os leitores de PCM e o frame clock não mudam: medidores GTK desenham apenas quando o número de LEDs acesos muda. Evita redesenhos para jitter invisível; silenciamento e alterações de ganho continuam refletidos sem atraso adicional. Cartões não recalculam os dois medidores quando o pico de entrada é idêntico ao quadro anterior. Testes unitários cobrem as transições visíveis. A validar em máquina Bazzite/Wayland real.
+
+
+## v0.9.38.18 — histórico de atualizações sucessivas
+
+Novo `tools/bam-upgrade-repeatable.py` mantém cada atualização em uma transação imutável por versão, preserva a transação anterior e permite reverter uma versão por vez, mediante verificação de hashes. Backups legados não são eliminados. Exige controlador/UI parados e não altera PipeWire ou perfis pessoais. Regressões automatizadas cobrem duas atualizações e reversões sucessivas. Teste no Bazzite real pendente.

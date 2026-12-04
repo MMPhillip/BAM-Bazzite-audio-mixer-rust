@@ -17,7 +17,24 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 
 O arquivo contém somente configurações pessoais permitidas e seus hashes. A restauração não substitui perfis existentes, não executa com serviço BAM ativo e não instala o aplicativo nem o pool de sinks. Para um sistema limpo, instale primeiro os arquivos do BAM e o pool e restaure perfis antes de iniciar o controlador.
 
-## Atualização de BAM existente (v0.9.38.15)
+## Atualizações sucessivas preservando histórico (v0.9.38.18)
+
+A ferramenta **nova** `tools/bam-upgrade-repeatable.py` substitui o atualizador de uso único em futuras versões. Ele preserva as cópias antigas e escreve cada transação em `~/.local/state/bam-upgrade-v0938/transactions/VERSAO/`. Não altera o PipeWire, perfis ou serviços.
+
+Com a interface BAM fechada e com backup portátil dos perfis:
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 tools/bam-upgrade-repeatable.py --check
+python3 tools/bam-upgrade-repeatable.py --upgrade
+systemctl --user start bam-mixer-v0938.service
+```
+
+Para ver o histórico: `python3 tools/bam-upgrade-repeatable.py --history`.
+
+Para reverter **a transação sucessiva mais recente**, feche o BAM, pare o serviço e execute `python3 tools/bam-upgrade-repeatable.py --rollback`. A reversão verifica o inventário anterior e atual com SHA-256. O script legado `tools/bam-upgrade.py` foi mantido apenas para a própria migração antiga, não para atualizar para a versão atual.
+
+## Atualização de BAM existente (v0.9.38.15, procedimento antigo)
 
 O atualizador abaixo **não é** instalador de Bazzite limpo e **não reinicia** serviços nem PipeWire. Faça primeiro backup portátil do perfil e feche a UI BAM.
 
