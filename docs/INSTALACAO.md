@@ -17,6 +17,19 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 
 O arquivo contém somente configurações pessoais permitidas e seus hashes. A restauração não substitui perfis existentes, não executa com serviço BAM ativo e não instala o aplicativo nem o pool de sinks. Para um sistema limpo, instale primeiro os arquivos do BAM e o pool e restaure perfis antes de iniciar o controlador.
 
+## Atualização de BAM existente (v0.9.38.15)
+
+O atualizador abaixo **não é** instalador de Bazzite limpo e **não reinicia** serviços nem PipeWire. Faça primeiro backup portátil do perfil e feche a UI BAM.
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 tools/bam-upgrade.py --check
+python3 tools/bam-upgrade.py --upgrade
+systemctl --user start bam-mixer-v0938.service
+```
+
+Uma cópia integral dos arquivos antigos permanece em `~/.local/state/bam-upgrade-v0938/previous-app`, com manifesto de hashes. Para retornar, feche a UI, pare o controlador e execute `python3 tools/bam-upgrade.py --rollback`. O instalador recusa se houve alterações nos arquivos desde a migração. Não altera os perfis ou o pool de oito canais e não tenta resolver restos de serviços antigos automaticamente.
+
 ## Instalação unificada em sistema limpo (v0.9.38.14)
 
 ```bash
