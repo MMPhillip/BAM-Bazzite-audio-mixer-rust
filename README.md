@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.14 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.15 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -36,6 +36,26 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 ```
 
 A restauração **não sobrescreve arquivos de perfis já existentes** nem executa com o controlador ativo. Em uma instalação nova, restaure antes de iniciar o serviço; se já houver perfis, preserve-os e faça a migração manual. O identificador de saída Monitor física pode mudar após a reinstalação: revise a seleção no BAM. O modo backup não altera o PipeWire ou a UI.
+
+## Migração reversível da instalação existente (v0.9.38.15)
+
+A atualização **não é automática**. Feche a interface BAM e pare a API antes de migrar; o som dos canais BAM pode ser interrompido durante essa parada.
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 tools/bam-upgrade.py --check
+python3 tools/bam-upgrade.py --upgrade
+```
+
+A ferramenta compara hashes, salva uma cópia integral do aplicativo anterior em `~/.local/state/bam-upgrade-v0938/previous-app`, e substitui o código em `~/.local/share/bam-mixer-v0938` preservando arquivos extras no novo pacote. **Não move nem apaga** `~/.config/bam-mixer-v0938`, pool PipeWire, atalhos, serviço systemd ou arquivos fora da pasta do aplicativo. O utilitário recusa links simbólicos, backups preexistentes e migração com serviço/UI ativos. Não reinstala ou reinicia o BAM por conta própria.
+
+Depois de conferir a aplicação, inicie a API manualmente: `systemctl --user start bam-mixer-v0938.service`. Para reverter, pare novamente a interface e o serviço e execute:
+
+```bash
+python3 tools/bam-upgrade.py --rollback
+```
+
+A reversão exige hashes intactos da versão atual e do backup. Guarde também o ZIP portátil dos perfis fora do disco antes de uma reinstalação do Bazzite. Esta implementação exige validação no hardware real antes de uso em trabalho/stream.
 
 ## Instalação unificada **limpa** (v0.9.38.14)
 
