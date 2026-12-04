@@ -2,6 +2,21 @@
 
 > Instale como usuário normal, **sem sudo**. O projeto não inclui controle privilegiado do kernel nem precisa alterar serviços do sistema.
 
+## Exportação portátil antes de reinstalar o sistema (v0.9.38.13)
+
+```bash
+python3 tools/bam-backup.py --export "$HOME/Downloads/BAM-perfis.zip"
+```
+
+Mova o ZIP para fora do disco a ser formatado. Depois da reinstalação e antes de abrir o BAM:
+
+```bash
+python3 tools/bam-backup.py --check /caminho/BAM-perfis.zip
+python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
+```
+
+O arquivo contém somente configurações pessoais permitidas e seus hashes. A restauração não substitui perfis existentes, não executa com serviço BAM ativo e não instala o aplicativo nem o pool de sinks. Para um sistema limpo, instale primeiro os arquivos do BAM e o pool e restaure perfis antes de iniciar o controlador.
+
 ## Pré-requisitos
 
 - Bazzite/Fedora com PipeWire, pipewire-pulse, WirePlumber, `pactl`, Python 3 e GTK4/PyGObject.
