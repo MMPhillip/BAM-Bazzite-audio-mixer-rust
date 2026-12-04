@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.12 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.13 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -17,6 +17,25 @@ O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor**
 - **Higiene pós-consolidação:** fonte do medidor e dispositivos da UI não executam `bamctl`; fallback do socket aponta para a API atual; diagnóstico de CPU identifica processos dinamicamente. Testes de regressão adicionados.
 
 **Atenção:** funcionalidade observada no computador de desenvolvimento não implica suporte garantido a todas as versões do PipeWire/GTK. A v0.9.38.11 ainda precisa de validação no hardware real para troca dinâmica de saída. A v0.9.38 anterior foi utilizada em live de 17 minutos com áudio, faders, roteamento e medidores funcionais. O código aqui é um snapshot consolidado; NÃO é uma atualização automática de instalações já modificadas por hotfixes.
+
+## Backup portátil e reinstalação do Bazzite (v0.9.38.13)
+
+Antes de restaurar o sistema operacional, exporte os perfis (não depende do PipeWire):
+
+```bash
+python3 tools/bam-backup.py --export "$HOME/Downloads/BAM-perfis.zip"
+```
+
+Copie o arquivo para **outro dispositivo, unidade externa ou armazenamento remoto**, fora do disco a formatar. O ZIP inclui `channels.json`, `audio.json` e `known-apps.json` quando presentes, com manifesto de integridade SHA-256. Não inclui sockets, módulos PipeWire, cache ou binários.
+
+Após instalar novamente o BAM e o pool de oito sinks, confira e restaure os perfis:
+
+```bash
+python3 tools/bam-backup.py --check /caminho/BAM-perfis.zip
+python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
+```
+
+A restauração **não sobrescreve arquivos de perfis já existentes** nem executa com o controlador ativo. Em uma instalação nova, restaure antes de iniciar o serviço; se já houver perfis, preserve-os e faça a migração manual. O identificador de saída Monitor física pode mudar após a reinstalação: revise a seleção no BAM. O modo backup não altera o PipeWire ou a UI.
 
 ## Instalação de desenvolvimento (Bazzite GNOME / Wayland)
 
