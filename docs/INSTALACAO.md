@@ -17,6 +17,27 @@ python3 tools/bam-backup.py --restore /caminho/BAM-perfis.zip
 
 O arquivo contém somente configurações pessoais permitidas e seus hashes. A restauração não substitui perfis existentes, não executa com serviço BAM ativo e não instala o aplicativo nem o pool de sinks. Para um sistema limpo, instale primeiro os arquivos do BAM e o pool e restaure perfis antes de iniciar o controlador.
 
+## Baixar e atualizar sem localizar arquivos manualmente (v0.9.38.19)
+
+Com o repositório público, execute como usuário normal:
+
+```bash
+mkdir -p ~/Downloads
+curl -fL https://raw.githubusercontent.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/main/tools/bam-fetch-update.py -o ~/Downloads/bam-fetch-update.py
+python3 ~/Downloads/bam-fetch-update.py --inspect
+```
+
+O `--inspect` verifica o download e informa a versão; não modifica o BAM instalado. Para instalar a versão mais recente em instalação existente, faça backup dos perfis, feche a janela BAM e execute:
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 ~/Downloads/bam-fetch-update.py --check
+python3 ~/Downloads/bam-fetch-update.py --upgrade
+systemctl --user start bam-mixer-v0938.service
+```
+
+**Não execute `--upgrade` caso o `--check` falhe.** O bootstrap não inicia ou para serviços automaticamente. Ele usa o mesmo mecanismo de histórico e rollback do atualizador sucessivo.
+
 ## Atualizações sucessivas preservando histórico (v0.9.38.18)
 
 A ferramenta **nova** `tools/bam-upgrade-repeatable.py` substitui o atualizador de uso único em futuras versões. Ele preserva as cópias antigas e escreve cada transação em `~/.local/state/bam-upgrade-v0938/transactions/VERSAO/`. Não altera o PipeWire, perfis ou serviços.

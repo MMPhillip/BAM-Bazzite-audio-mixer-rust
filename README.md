@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.18 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.19 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -30,6 +30,27 @@ systemctl --user start bam-mixer-v0938.service
 Cada nova atualização guarda uma cópia integral verificada em `~/.local/state/bam-upgrade-v0938/transactions/VERSAO/previous-app`. O manifesto antigo `upgrade-manifest.json` e o backup legado `previous-app` são preservados. `--history` mostra as transações, e `--rollback` restaura **somente a atualização sucessiva mais recente**, validando hashes antes de modificar qualquer arquivo. Faça rollback apenas após fechar a UI e parar o serviço. A ferramenta não altera o pool, PipeWire, masters, GNOME nem os perfis pessoais.
 
 O teste em Bazzite real ainda está pendente; simulações de GitHub Actions não provam ausência de falhas na máquina.
+
+## Atualização com um arquivo (v0.9.38.19)
+
+Não é mais necessário baixar o ZIP manualmente, localizar a pasta e chamar o atualizador dentro dela. Com o repositório público:
+
+```bash
+mkdir -p "$HOME/Downloads"
+curl -fL https://raw.githubusercontent.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/main/tools/bam-fetch-update.py -o "$HOME/Downloads/bam-fetch-update.py"
+python3 "$HOME/Downloads/bam-fetch-update.py" --inspect
+```
+
+`--inspect` baixa um pacote temporário em HTTPS e informa versões instalada/remota; não executa o atualizador e não modifica arquivos locais. Para atualizar, feche a interface BAM, interrompa o serviço e siga:
+
+```bash
+systemctl --user stop bam-mixer-v0938.service
+python3 "$HOME/Downloads/bam-fetch-update.py" --check
+python3 "$HOME/Downloads/bam-fetch-update.py" --upgrade
+systemctl --user start bam-mixer-v0938.service
+```
+
+O bootstrap executa o atualizador sucessivo com código correspondente à versão baixada, valida entradas ZIP contra caminhos maliciosos/links simbólicos e não reinicia áudio ou serviços por conta própria. **Execute `--upgrade` somente após `--check` bem-sucedido.** Se a versão já estiver instalada ou houver alteração não prevista, a pré-checagem recusa a operação. Backups e histórico continuam sob responsabilidade de `bam-upgrade-repeatable.py`.
 
 ## Estado do projeto
 

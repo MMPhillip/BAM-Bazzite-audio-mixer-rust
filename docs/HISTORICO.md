@@ -43,3 +43,8 @@ Os leitores de PCM e o frame clock não mudam: medidores GTK desenham apenas qua
 ## v0.9.38.18 — histórico de atualizações sucessivas
 
 Novo `tools/bam-upgrade-repeatable.py` mantém cada atualização em uma transação imutável por versão, preserva a transação anterior e permite reverter uma versão por vez, mediante verificação de hashes. Backups legados não são eliminados. Exige controlador/UI parados e não altera PipeWire ou perfis pessoais. Regressões automatizadas cobrem duas atualizações e reversões sucessivas. Teste no Bazzite real pendente.
+
+
+## v0.9.38.19 — bootstrap de atualização por arquivo único
+
+O comando `tools/bam-fetch-update.py` funciona após baixar apenas um arquivo do repositório público. Ele busca o ZIP da branch main por HTTPS, valida formato, versão e entradas, e executa em pasta temporária o atualizador sucessivo correspondente à versão. `--inspect` não mexe na instalação; `--check` faz pré-checagem; `--upgrade` requer solicitação explícita e serviço/UI fechados. Preserva backup, perfis, PipeWire e histórico de versões. Requer validação em Bazzite real.

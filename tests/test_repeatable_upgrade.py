@@ -40,6 +40,11 @@ class RepeatableUpgradeTests(unittest.TestCase):
         stub = patch.object(up, "stopped", return_value=None)
         stub.start()
         self.addCleanup(stub.stop)
+        # Exercise the original 0.9.38.18 -> .19 fixture independent of
+        # the repository's newer production release version.
+        version_mock = patch.object(up, "VERSION", "0.9.38.18")
+        version_mock.start()
+        self.addCleanup(version_mock.stop)
         self.root = root
 
     def test_check_no_mutation(self):
