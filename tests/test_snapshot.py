@@ -32,6 +32,14 @@ class SnapshotIntegrity(unittest.TestCase):
         self.assertIn('PLAYBACK_ALIAS = {}',manager)
         self.assertNotIn('APP_DESKTOP_IDS',frontend)
 
+    def test_bounded_cold_login_bridge_recovery(self):
+        server=(ROOT/'backend/server.py').read_text(encoding='utf-8')
+        self.assertIn('cold_login_deadline = time.monotonic() + 90.0', server)
+        self.assertIn('next_cold_login_probe = time.monotonic() + 2.0', server)
+        self.assertIn('controller.refresh_monitor_target()', server)
+        self.assertIn('controller.route_apps()', server)
+        self.assertIn('now < cold_login_deadline', server)
+
     def test_postlogin(self):
         startup=(ROOT/'startup/startup.py').read_text(encoding='utf-8')
         self.assertIn('after-login',startup)
