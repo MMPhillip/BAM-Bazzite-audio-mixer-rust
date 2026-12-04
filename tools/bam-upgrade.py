@@ -135,8 +135,8 @@ def backup_original():
 
 def upgrade():
     old = preflight()
-    stage = Path(tempfile.mkdtemp(prefix=".bam-upgrade-stage-", dir=APP.parent))
-    staged_ready = False
+    temp_root = Path(tempfile.mkdtemp(prefix=".bam-upgrade-stage-", dir=APP.parent))
+    stage = temp_root / "app"
     try:
         stage_current(stage)
         new = inventory(stage)
@@ -155,7 +155,6 @@ def upgrade():
         os.rename(APP, previous)
         try:
             os.rename(stage, APP)
-            staged_ready = True
         except Exception:
             os.rename(previous, APP)
             raise
@@ -172,7 +171,6 @@ def upgrade():
             # The live destination is new; undo transaction without deleting backup.
             os.rename(APP, stage)
             os.rename(previous, APP)
-            staged_ready = False
             raise
         shutil.rmtree(previous)
         print("BAM atualizado:", VERSION)
@@ -181,8 +179,8 @@ def upgrade():
         print("Pool, perfis, PipeWire, systemd e GNOME não foram alterados.")
         return 0
     finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        if temp_root.exists():
+            shutil.rmtree(temp_root)
         # A failed upgrade leaves the verified backup, never deletes it.
 
 
