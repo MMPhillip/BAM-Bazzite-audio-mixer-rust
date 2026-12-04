@@ -20,6 +20,7 @@ import bam_microphone_meter
 import ui_preferences
 import app_picker_model
 import app_events
+from meter_paint_budget import led_count, needs_meter_redraw
 from gtk_change_guard import (
     set_text_if_changed, set_tooltip_if_changed, set_active_if_changed,
     set_sensitive_if_changed, set_value_if_changed, set_class_if_changed,
@@ -32,7 +33,7 @@ from interaction_state import FaderConvergence, project_associations
 # the already-running BAM window. Audio still uses the EXISTING working API.
 APP_ID = ('io.github.bam.AudioMixer.preview0937'
           if os.environ.get('BAM_UI_PREVIEW') == '1' else 'io.github.bam.AudioMixer.v0938')
-VERSION = '0.9.38.16'
+VERSION = '0.9.38.17'
 
 # The Control API 0.5.0 safety extension is required for staged channel creation.
 CSS = r'''
@@ -455,15 +456,19 @@ def start_gui():
 
         def set_peak(self, peak):
             fraction = bam_meters.meter_fraction(peak)
-            if abs(fraction - self.fraction) >= .001:
-                self.fraction = fraction
+            # Preserve the newest measured peak. A redraw is required only
+            # when the displayed LED count changes, never for invisible jitter.
+            length = self.get_height() if self.vertical else self.get_width()
+            changed = needs_meter_redraw(self.fraction, fraction, length)
+            self.fraction = fraction
+            if changed:
                 self.queue_draw()
 
         def _draw(self, area, cr, width, height):
             gap = 2.0
             length = float(height if self.vertical else width)
             # Uniform LED cell pitch across both horizontal and vertical meters.
-            count = max(8, min(64, int(length // 7.0)))
+            count = led_count(length)
             cross = float(width if self.vertical else height)
             cell = (length - gap * (count - 1)) / count
             if cell <= 0 or cross <= 0:
@@ -662,6 +667,8 @@ def start_gui():
             return self.window.handle_card_drop(value, self.key, x, self.get_width())
 
         def update_input_peak(self, peak):
+            if peak == self.input_peak:
+                return
             self.input_peak = peak
             self.update_gain_meters()
 
