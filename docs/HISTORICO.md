@@ -33,3 +33,8 @@
 ## v0.9.38.16 — otimização incremental da UI
 
 Redução de setters GTK redundantes em sincronização de canais e masters a cada 2 segundos. Evita mutações desnecessárias em rótulos, tooltips, botões, sensibilidades, valores e classes CSS; mantém caminho direto de volume e medidores no frame clock, bem como o DnD existente. Sem alterações no backend, PipeWire ou autostart. Segue pendente validação no Bazzite/GNOME Wayland real.
+
+
+## v0.9.38.17 — medidores, pintura sob demanda
+
+Os leitores de PCM e o frame clock não mudam: medidores GTK desenham apenas quando o número de LEDs acesos muda. Evita redesenhos para jitter invisível; silenciamento e alterações de ganho continuam refletidos sem atraso adicional. Cartões não recalculam os dois medidores quando o pico de entrada é idêntico ao quadro anterior. Testes unitários cobrem as transições visíveis. A validar em máquina Bazzite/Wayland real.
