@@ -35,7 +35,8 @@ LEGACY_PREFIXES = ("bam-rust-", "bam-audio", "bam-mixer-v0937", "bam-mixer-boot-
 REQUIRED = ("backend/core.py", "backend/server.py", "backend/manager.py",
             "ui/bam_ui.py", "ui/bam_transport.py", "startup/startup.py",
             "pool/configuracao-exemplo.conf")
-DEPLOY_PATHS = (APP, POOL, UNIT, LAUNCHER, DESKTOP, AUTOSTART, STARTUP)
+def deploy_paths():
+    return (APP, POOL, UNIT, LAUNCHER, DESKTOP, AUTOSTART, STARTUP)
 
 
 class InstallError(RuntimeError):
@@ -122,7 +123,7 @@ def preflight():
         file = BASE / name
         if file.is_symlink() or not file.is_file():
             raise InstallError("Fonte ausente ou link simbólico: " + name)
-    occupied = [str(p) for p in DEPLOY_PATHS if p.exists() or p.is_symlink()]
+    occupied = [str(p) for p in deploy_paths() if p.exists() or p.is_symlink()]
     if occupied:
         raise InstallError("Instalação existente detectada; não sobrescrever: " + ", ".join(occupied))
     if unit_enabled(SERVICE):
