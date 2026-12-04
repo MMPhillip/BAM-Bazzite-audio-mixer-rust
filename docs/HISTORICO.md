@@ -28,3 +28,8 @@
 5. **Preservar controle dos faders durante arraste**; correções não devem recriar latência percebida nem 'efeito chiclete'.
 6. **Respeitar saídas escolhidas por apps terceiros**, inclusive fluxos diferentes do mesmo processo.
 7. **Mensurar regressões**; testes simulados não substituem validação em PipeWire real.
+
+
+## v0.9.38.16 — otimização incremental da UI
+
+Redução de setters GTK redundantes em sincronização de canais e masters a cada 2 segundos. Evita mutações desnecessárias em rótulos, tooltips, botões, sensibilidades, valores e classes CSS; mantém caminho direto de volume e medidores no frame clock, bem como o DnD existente. Sem alterações no backend, PipeWire ou autostart. Segue pendente validação no Bazzite/GNOME Wayland real.
