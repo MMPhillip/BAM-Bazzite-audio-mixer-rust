@@ -156,6 +156,74 @@ def normalize_key(s):
     return s
 
 
+
+def remove_protected_members(config):
+    """Return a sanitized copy of *only* reserved application memberships.
+
+    Never rename channel IDs, change sinks, faders, or hide malformed profiles.
+    A protected channel identity is still invalid and must be diagnosed.
+    """
+    import copy
+    result = copy.deepcopy(config)
+    removed = {}
+    channels = result['channels']
+    for key, profile in channels.items():
+        # Reject a protected/invalid channel identifier instead of guessing a
+        # replacement that could change references in the user's preferences.
+        normalize_key(key)
+        members = profile.get('apps')
+        if members is None:
+            continue
+        if not isinstance(members, list) or len(members) > MAX_APPS_PER_CHANNEL:
+            raise ValueError('Invalid application list in channel ' + key)
+        kept = []
+        for app in members:
+            if not isinstance(app, str):
+                raise ValueError('Invalid application in channel ' + key)
+            if app in BLACKLIST or app.startswith(('bam_', 'bam-')):
+                removed.setdefault(key, []).append(app)
+            else:
+                kept.append(app)
+        if len(kept) != len(members):
+            profile['apps'] = kept
+    # Validate the entire proposed configuration BEFORE writing anything.
+    assign_pool_slots(result['channels'])
+    member_owners(result)
+    return result, removed
+
+
+def repair_protected_members():
+    """Safely repair old profiles whose reserved app memberships block boot.
+
+    Preserve an immutable backup of the exact original bytes, then atomically
+    replace channels.json under the normal inter-process lock. If creating the
+    backup fails, no profile is changed. Valid profiles are never rewritten.
+    """
+    with config_lock():
+        original = load_config()
+        cleaned, removed = remove_protected_members(original)
+        if not removed:
+            return {}
+        raw = CONFIG_PATH.read_bytes()
+        backup = CONFIG_PATH.with_name(
+            CONFIG_PATH.stem + '.before-protected-fix-' + str(time.time_ns()) + '.json')
+        # The config directory is user-owned and the backup must never
+        # accidentally overwrite an earlier recovery file.
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, 'wb') as output:
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+        except Exception:
+            backup.unlink(missing_ok=True)
+            raise
+        atomic_json(CONFIG_PATH, cleaned)
+        print('BAM: associações internas inválidas removidas do perfil: ' +
+              repr(removed) + '. Backup: ' + str(backup), flush=True)
+        return removed
+
+
 def get_app_key(stream):
     props = stream.get('properties') or {}
     if stream.get('owner_module') is not None:

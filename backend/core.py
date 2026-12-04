@@ -9,7 +9,7 @@ import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
 
-VERSION = '0.9.38.19'
+VERSION = '0.9.38.20'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -208,8 +208,10 @@ def current_config():
                 raise AudioError('Perfil legado inválido; importação cancelada')
             import copy
             old=copy.deepcopy(old)
-            manager.assign_pool_slots(old['channels'])
-            manager.member_owners(old)
+            old, removed = manager.remove_protected_members(old)
+            if removed:
+                print('BAM: associações internas ignoradas na importação legada: ' +
+                      repr(removed), flush=True)
             atomic(APP_CONF,old)
         else:
             empty={'schema':1,'channels':{}}
@@ -218,6 +220,10 @@ def current_config():
                     'enabled':True,'apps':[],'monitor_volume':100,
                     'stream_volume':100,'stream_enabled':True,'slot':slot}
             atomic(APP_CONF,empty)
+    # Older profiles could contain GNOME/PipeWire internal clients (e.g.
+    # gnome-shell). Such a membership must not take the entire API offline.
+    # Migrate only forbidden members and keep a byte-exact recovery copy.
+    manager.repair_protected_members()
     prof=manager.load_config()
     manager.assign_pool_slots(prof['channels'])
     manager.member_owners(prof)

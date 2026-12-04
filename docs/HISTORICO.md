@@ -48,3 +48,8 @@ Novo `tools/bam-upgrade-repeatable.py` mantém cada atualização em uma transa�
 ## v0.9.38.19 — bootstrap de atualização por arquivo único
 
 O comando `tools/bam-fetch-update.py` funciona após baixar apenas um arquivo do repositório público. Ele busca o ZIP da branch main por HTTPS, valida formato, versão e entradas, e executa em pasta temporária o atualizador sucessivo correspondente à versão. `--inspect` não mexe na instalação; `--check` faz pré-checagem; `--upgrade` requer solicitação explícita e serviço/UI fechados. Preserva backup, perfis, PipeWire e histórico de versões. Requer validação em Bazzite real.
+
+
+## v0.9.38.20 — recuperação de perfil protegido e API offline
+
+Causa confirmada em Bazzite: perfil Game tinha `apps=['steam','wine64-preloader','gnome-shell']`; `manager.member_owners` rejeitava `gnome-shell` durante o boot, antes de criar `control.sock`. O backend agora repara **somente associações internas proibidas** durante a leitura do perfil, com backup exato antes da gravação atômica. Chaves de canal, volumes, saídas e outros aplicativos são mantidos. Testes cobrem preservação, idempotência, backup, falhas e bloqueio de novas associações internas. Validação de integração em Bazzite permanece pendente.
