@@ -222,4 +222,4 @@ def status(path=None):
     return {"folder": data.get("folder"), "plugins": scan(path),
             "chains": data["chains"], "presets": sorted(data["presets"]),
             "dsp_enabled": False, "supported_host_formats": [],
-            "offline_render_formats": ["ladspa-mono"]}
+            "offline_render_formats": ["ladspa-mono", "ladspa-stereo"]}
