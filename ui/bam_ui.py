@@ -33,7 +33,7 @@ from interaction_state import FaderConvergence, project_associations
 # the already-running BAM window. Audio still uses the EXISTING working API.
 APP_ID = ('io.github.bam.AudioMixer.preview0937'
           if os.environ.get('BAM_UI_PREVIEW') == '1' else 'io.github.bam.AudioMixer.v0938')
-VERSION = '0.9.38.22'
+VERSION = '0.9.38.23'
 
 # The Control API 0.5.0 safety extension is required for staged channel creation.
 CSS = r'''
@@ -187,7 +187,8 @@ def responsive_card_height(window_height):
         return CARD_HEIGHT
     return max(CARD_HEIGHT, min(MAX_CARD_HEIGHT, height - 355))
 FADER_HEIGHT = 180
-MAX_CHANNELS = 8
+MAX_CHANNELS = 9
+MAX_APPS_PER_CHANNEL = 8
 
 
 # Desktop icon identities are discovered from the running system, not a
@@ -234,7 +235,7 @@ def channel_apps(channel):
     for value in raw:
         if isinstance(value, str) and value.strip() and value.strip() not in result:
             result.append(value.strip())
-        if len(result) == MAX_CHANNELS:
+        if len(result) == MAX_APPS_PER_CHANNEL:
             break
     return tuple(result)
 
@@ -846,9 +847,9 @@ def start_gui():
             box.append(label('NOME PERSONALIZADO DO CANAL', 'bam-popover-title'))
             box.append(label('SAÍDA VIRTUAL DO CARTÃO', 'bam-popover-desc'))
             # A card label never determines its physical/virtual endpoint.
-            # These eight ids are transport identities retained since v0.9.33.
+            # These nine ids are transport identities retained since v0.9.33.
             sink_ids = ('bam_browser','bam_music','bam_system','bam_game',
-                        'bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4')
+                        'bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat')
             output_select = Gtk.DropDown.new_from_strings(list(sink_ids))
             sink_current = self.window.channels.get(self.key, {}).get('sink_name')
             if sink_current in sink_ids:
@@ -1141,7 +1142,7 @@ def start_gui():
             add_contents.set_valign(Gtk.Align.CENTER)
             add_contents.append(label('＋', 'bam-add-plus', xalign=.5))
             add_contents.append(label('ADICIONAR CANAL', 'bam-add-title', xalign=.5))
-            self.add_counter = label('Até 8 canais personalizados', 'bam-add-hint', xalign=.5)
+            self.add_counter = label('Até 9 canais personalizados', 'bam-add-hint', xalign=.5)
             add_contents.append(self.add_counter)
             self.add_button.set_child(add_contents)
             self.add_button.set_tooltip_text('Adicionar uma entrada de áudio ao mixer')
@@ -1872,7 +1873,7 @@ def start_gui():
             set_class_if_changed(self.connection, 'bam-offline', service != 'active')
             if status.get('audio_error'):
                 self.notice('Atenção: ' + str(status['audio_error'])[:220], error=True)
-            set_text_if_changed(self.add_counter, f"{len(status.get('channels', []))}/8 canais criados")
+            set_text_if_changed(self.add_counter, f"{len(status.get('channels', []))}/9 canais criados")
             channels = ordered_channels(status.get('channels', []))
             self.authoritative_channels = {c['app']: c for c in channels}
             # Retire preview only after the API acknowledged the saved
@@ -1887,7 +1888,7 @@ def start_gui():
                     self.transfer_saved.discard(member)
             self.channels = project_associations(self.authoritative_channels,
                                                  self.transfer_preview)
-            set_text_if_changed(self.channel_count, f'{len(channels)}/8 CANAIS')
+            set_text_if_changed(self.channel_count, f'{len(channels)}/9 CANAIS')
             for key in list(self.cards):
                 if key not in self.channels:
                     card = self.cards.pop(key)
@@ -2366,7 +2367,7 @@ def start_gui():
         def add_channel(self):
             self.add_button.popdown()
             if len(self.channels) >= MAX_CHANNELS:
-                self.notice('Limite de oito cartões atingido.', error=True)
+                self.notice('Limite de nove cartões atingido.', error=True)
                 return
             dialog = Gtk.Dialog(title='Criar cartão BAM', transient_for=self, modal=True)
             dialog.add_button('Cancelar', Gtk.ResponseType.CANCEL)
@@ -2717,7 +2718,7 @@ def start_gui():
                 return
             self.rendered_page = signature
             # Remove widgets from their former parents before re-adding.
-            # All eight channels can be reached by the horizontal scrollbar.
+            # All nine channels can be reached by the horizontal scrollbar.
             clear_box(self.strips_box)
             for key in keys:
                 card = self.cards.get(key)
