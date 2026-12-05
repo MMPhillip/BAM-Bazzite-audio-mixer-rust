@@ -221,4 +221,5 @@ def status(path=None):
     data = read(path)
     return {"folder": data.get("folder"), "plugins": scan(path),
             "chains": data["chains"], "presets": sorted(data["presets"]),
-            "dsp_enabled": False, "supported_host_formats": []}
+            "dsp_enabled": False, "supported_host_formats": [],
+            "offline_render_formats": ["ladspa-mono"]}
