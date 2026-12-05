@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.22 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.23 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -65,6 +65,28 @@ Foi observado no Bazzite que `mon:game` e `str:browser` apontavam simultaneament
 ## Verificação de destino Monitor durante troca de saída (v0.9.38.22)
 
 Corrige uma falha observada no Bazzite: `Fluxo da ponte não corresponde à saída registrada: mon:browser novo`. Após criar a ponte, o PipeWire/WirePlumber pode apresentar temporariamente um fluxo na saída antiga ou padrão antes de concluir a negociação. O BAM aguarda dentro do prazo máximo já existente (3 segundos), sempre verifica a identidade do módulo e **só aceita um único fluxo conectado à saída solicitada**. Se o destino continuar divergente, recusa a troca e informa índices esperado/observado, sem direcionar o áudio para um dispositivo não solicitado. Nenhuma nova manipulação automática de módulos, reinício do PipeWire ou alteração nos ganhos foi introduzida. Testes automatizados não substituem uma validação na sessão real.
+
+## Nono canal Chat, sem substituir o pool original (v0.9.38.23)
+
+O BAM agora suporta **nove canais virtuais independentes**, preservando `bam_browser`, `bam_music`, `bam_system`, `bam_game` e `bam_aux_1` até `bam_aux_4`; adiciona `bam_chat`. Os canais personalizados antigos continuam com os mesmos IDs, apps, volumes e slots. Em um perfil antigo, o novo cartão **Chat** é acrescentado automaticamente e vazio (`apps=[]`), permitindo associar Discord ou outro aplicativo pela interface depois que o sink estiver pronto. O limite de oito aplicativos **por cartão** não muda.
+
+**Migração sem interromper o áudio:** o atualizador principal troca somente backend e UI; não modifica o arquivo PipeWire antigo. Um instalador separado adiciona `97-bam-chat.conf`, sem reiniciar serviços, sem executar `pactl load-module` e sem descarregar pontes. A versão nova mantém os oito canais antigos operacionais mesmo antes de `bam_chat` aparecer, exibe Chat como aguardando o sink e recusa transferências para Chat enquanto ele estiver ausente.
+
+Baixe novamente o iniciador de atualização atualizado, feche o BAM e execute:
+
+```bash
+curl -fL https://raw.githubusercontent.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/main/tools/bam-fetch-update.py -o ~/Downloads/bam-fetch-update.py
+systemctl --user stop bam-mixer-v0938.service
+python3 ~/Downloads/bam-fetch-update.py --check
+python3 ~/Downloads/bam-fetch-update.py --upgrade
+python3 ~/Downloads/bam-fetch-update.py --chat-check
+python3 ~/Downloads/bam-fetch-update.py --chat-install
+systemctl --user start bam-mixer-v0938.service
+```
+
+Cada etapa só deve ser executada se a anterior for aprovada. O Chat será ativado no próximo login/sessão PipeWire; **não reinicie PipeWire durante áudio em uso**. Verifique a presença do novo sink após entrar novamente com `python3 ~/Downloads/bam-fetch-update.py --chat-verify` ou `pactl list short sinks | grep bam_chat`. Depois, arraste o app desejado para Chat. Não há transferência automática de Discord ou de qualquer outro aplicativo. Para desfazer somente a declaração adicional do sink, use `python3 tools/bam-enable-chat.py --rollback` de uma cópia do repositório; isso não descarrega nada ao vivo.
+
+Os testes automatizados não comprovam funcionamento no Bazzite real. A migração foi desenhada para preservar as pontes antigas e recusar rotas para sinks inexistentes.
 
 ## Estado do projeto
 
