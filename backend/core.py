@@ -8,8 +8,9 @@ from __future__ import annotations
 import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
+import plugins
 
-VERSION = '0.9.38.23'
+VERSION = '0.9.38.24'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -1045,6 +1046,20 @@ class Controller:
                         'active_slots':sorted(self.last_active_slots),
                         'idle_pending':sorted(self.idle_since),
                         'pool_sinks':list(POOL.values())}
+        if op=='plugins_status':return plugins.status()
+        if op=='plugins_folder':return {'folder':plugins.set_folder(req.get('folder'))}
+        if op in ('plugins_add','plugins_remove','plugins_bypass',
+                  'plugins_save_preset','plugins_load_preset'):
+            channel=req.get('channel')
+            if channel not in current_config()['channels']:
+                raise ValueError('Canal de plugin não encontrado')
+            if op=='plugins_add':return plugins.add(channel,req.get('plugin_id'))
+            if op=='plugins_remove':return plugins.remove(channel,req.get('position'))
+            if op=='plugins_bypass':return plugins.bypass(channel,req.get('position'),True)
+            if op=='plugins_save_preset':
+                plugins.save_preset(channel,req.get('name'))
+                return {'saved':req.get('name')}
+            return plugins.load_preset(channel,req.get('name'))
         if op=='status':return self.snapshot()
         if op=='discover':return self.discover()
         if op=='master_status':return self.master_status()

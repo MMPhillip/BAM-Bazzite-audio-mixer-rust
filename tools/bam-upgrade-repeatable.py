@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "0.9.38.23"
+VERSION = "0.9.38.24"
 HOME = Path.home()
 BASE = Path(__file__).resolve().parents[1]
 APP = HOME / ".local/share/bam-mixer-v0938"
