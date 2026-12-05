@@ -59,6 +59,16 @@ def inspect(target):
         if re.search(r"\bsink_name\s*=\s*['\"]?bam_chat\b",
                      candidate.read_text(encoding="utf-8", errors="replace")):
             raise ChatPoolError("bam_chat já declarado em " + str(candidate))
+    # Also inspect system-wide declarations to avoid a duplicate node name.
+    for root in (Path("/etc/pipewire"), Path("/usr/share/pipewire")):
+        for candidate in [root / "pipewire-pulse.conf", *(root / "pipewire-pulse.conf.d").glob("*.conf")]:
+            if not candidate.is_file():
+                continue
+            if candidate.stat().st_size > 1024 * 1024:
+                continue
+            data = candidate.read_text(encoding="utf-8", errors="replace")
+            if re.search(r"\\bsink_name\\s*=\\s*['\\\"]?bam_chat\\b", data):
+                raise ChatPoolError("bam_chat já declarado no sistema: " + str(candidate))
     if target.exists():
         if not target.is_file() or target.read_text(encoding="utf-8") != CONFIG:
             raise ChatPoolError("Configuração Chat existente é diferente; não sobrescrever")
