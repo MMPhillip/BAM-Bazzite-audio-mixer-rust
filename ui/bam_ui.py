@@ -792,7 +792,9 @@ def start_gui():
             try:
                 name = str(channel.get('name') or self.key)
                 set_text_if_changed(self.name, name)
-                set_tooltip_if_changed(self.name, 'Nome do canal: ' + name)
+                hint = (' | Sink bam_chat ainda não carregado: entre novamente na sessão de áudio'
+                        if channel.get('status') == 'awaiting_sink' else '')
+                set_tooltip_if_changed(self.name, 'Nome do canal: ' + name + hint)
                 apps = channel_apps(channel)
                 if apps != self.displayed_apps:
                     clear_box(self.apps_row)
@@ -810,7 +812,8 @@ def start_gui():
                         self.apps_row.append(item)
                     self.displayed_apps = apps
                 set_class_if_changed(self, 'bam-channel-staged',
-                                     not channel.get('enabled', True))
+                                     not channel.get('enabled', True) or
+                                     channel.get('status') == 'awaiting_sink')
                 saved = {field: max(0, min(100, int(channel.get(field, 100))))
                          for field in self.scale}
                 visible = self.gain_fence.reconcile(saved,
