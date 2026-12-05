@@ -16,7 +16,7 @@ from pathlib import Path
 VERSION = 'BAM PipeWire Pool — fase 1 (0.9.33 experimental)'
 NAMES = (
     'bam_browser', 'bam_music', 'bam_system', 'bam_game',
-    'bam_aux_1', 'bam_aux_2', 'bam_aux_3', 'bam_aux_4',
+    'bam_aux_1', 'bam_aux_2', 'bam_aux_3', 'bam_aux_4', 'bam_chat',
 )
 FILENAME = '96-bam-fixed-sinks.conf'
 
@@ -30,7 +30,7 @@ def generated_config() -> str:
     lines = [
         '# BAM fixed virtual sinks — declarative pool, stage 1',
         '# Managed by instalar-pool.py. Do not edit while this installer owns the file.',
-        '# Only eight module-null-sink outputs; no loopback, routing, fader or services.',
+        '# Only nine module-null-sink outputs; no loopback, routing, fader or services.',
         'pulse.cmd = [',
     ]
     for name in NAMES:
@@ -170,7 +170,7 @@ def check(target: Path) -> tuple[bool, bool]:
         print('Saída padrão atual:', default.stdout.strip())
     print('Arquivo declarativo:', target)
     print('Saídas previstas:', ', '.join(NAMES))
-    print('Ação: somente oito sinks; zero pontes; zero serviços BAM reativados.')
+    print('Ação: somente nove sinks; zero pontes; zero serviços BAM reativados.')
     if already:
         print('Configuração já instalada e idêntica; não será sobrescrita.')
     elif found:
@@ -240,7 +240,7 @@ def rollback(target: Path) -> int:
         print('Falha ao remover arquivo:', exc)
         return 1
     print('REVERTIDO: removida somente nossa configuração. Reinicie a sessão de áudio')
-    print('ou o computador, quando conveniente, para os oito sinks desaparecerem.')
+    print('ou o computador, quando conveniente, para os nove sinks desaparecerem.')
     return 0
 
 
@@ -252,7 +252,7 @@ def verify(target: Path) -> int:
         print('Pactl indisponível:', err)
         return 2
     present = [name for name in NAMES if name in actual]
-    print(f'Saídas virtuais presentes: {len(present)}/8')
+    print(f'Saídas virtuais presentes: {len(present)}/{len(NAMES)}')
     for name in NAMES:
         print(' ', name, 'OK' if name in actual else 'AUSENTE')
     r = run('pactl', 'get-default-sink')
@@ -266,7 +266,7 @@ def verify(target: Path) -> int:
     print('Serviços/timers BAM ativos:', ', '.join(units or []) if units is not None else 'desconhecido: ' + err)
     print('Importante: neste estágio as saídas não têm pontes para Monitor/Stream;')
     print('enviar áudio a elas pode resultar em silêncio até a integração futura.')
-    return 0 if len(present) == 8 and not units else 1
+    return 0 if len(present) == len(NAMES) and not units else 1
 
 
 def main() -> int:
