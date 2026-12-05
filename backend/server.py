@@ -28,6 +28,12 @@ class Handler(socketserver.StreamRequestHandler):
              'set_channel_output':{'op','app','sink_name'},
              'assign_app':{'op','app','member'},'unassign_app':{'op','app','member'},
              'group_join':{'op','app','member'},'group_leave':{'op','app','member','confirm'},
+             'plugins_status':{'op'},'plugins_folder':{'op','folder'},
+             'plugins_add':{'op','channel','plugin_id'},
+             'plugins_remove':{'op','channel','position'},
+             'plugins_bypass':{'op','channel','position'},
+             'plugins_save_preset':{'op','channel','name'},
+             'plugins_load_preset':{'op','channel','name'},
              'create_output':{'op','name'},'add':{'op','app','name'},
              'remove':{'op','app','confirm'},'reassign':{'op','app','new_app','confirm'}}
             if req['op'] not in allowed or set(req)-allowed[req['op']]:
