@@ -67,7 +67,7 @@ def inspect(target):
             if candidate.stat().st_size > 1024 * 1024:
                 continue
             data = candidate.read_text(encoding="utf-8", errors="replace")
-            if re.search(r"\\bsink_name\\s*=\\s*['\\\"]?bam_chat\\b", data):
+            if re.search(r"\bsink_name\s*=\s*['\"]?bam_chat\b", data):
                 raise ChatPoolError("bam_chat já declarado no sistema: " + str(candidate))
     if target.exists():
         if not target.is_file() or target.read_text(encoding="utf-8") != CONFIG:
