@@ -10,7 +10,7 @@ from pathlib import Path
 import manager
 import plugins
 
-VERSION = '0.9.38.24'
+VERSION = '0.9.38.25'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
