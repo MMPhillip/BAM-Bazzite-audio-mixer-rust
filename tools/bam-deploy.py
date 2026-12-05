@@ -198,7 +198,7 @@ def apply():
             MANIFEST.unlink()
         raise
     print("BAM instalado sem iniciar áudio, serviços ou UI.")
-    print("Pool 8/8 será carregado no próximo início do pipewire-pulse.")
+    print("Pool 9/9 será carregado no próximo início do pipewire-pulse.")
     print("GNOME iniciará BAM após o login (+10 segundos); serviço systemd não habilitado.")
     print("Antes de reiniciar, guarde backup portátil dos seus perfis fora do disco.")
     return 0
