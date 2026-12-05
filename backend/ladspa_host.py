@@ -95,10 +95,15 @@ def _validated_controls(gain, controls):
         raise HostError("Controles inválidos: esperado objeto de até 16 portas")
     clean = {}
     for port, value in controls.items():
-        if not isinstance(port, str) or not port.isascii() or not port.isdecimal():
+        if type(port) is int:
+            index = port  # Already validated by the parent/worker protocol.
+        elif isinstance(port, str) and port.isascii() and port.isdecimal():
+            index = int(port)
+            if str(index) != port:
+                raise HostError("ID de porta inválido")
+        else:
             raise HostError("ID de porta inválido (usar número decimal como texto)")
-        index = int(port)
-        if index >= 64 or str(index) != port:
+        if not 0 <= index < 64:
             raise HostError("ID de porta inválido")
         if type(value) not in (float, int) or not math.isfinite(value) or abs(value) > 10000:
             raise HostError("Parâmetro não finito ou fora do limite de proteção")
