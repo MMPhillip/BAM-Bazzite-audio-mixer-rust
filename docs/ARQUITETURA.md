@@ -45,3 +45,8 @@ A arquitetura futura terá: catálogo de plugins Linux, configuração persisten
 ## v0.9.38.25 — host LADSPA offline separado
 
 O módulo `backend/ladspa_host.py` executa a ABI LADSPA (descriptor, instantiate, connect_port, run, cleanup) apenas dentro de subprocesso, com limites para CPU/memória, renderizando arquivos WAV curtos. A API e a UI não importam nem carregam bibliotecas de plugins. Entrada e saída não se sobrepõem; falhas não substituem arquivos do usuário. A configuração de cadeia permanece em bypass e nenhuma porta PipeWire é alterada. Teste com módulo LADSPA real compilado em CI demonstra mudança das amostras; este host ainda não é engine de áudio em tempo real nem sandbox de segurança. Suporte estéreo, LV2, parâmetros e host persistente faltam implementar.
+
+
+## v0.9.38.26 — estéreo nativo ou dual-mono
+
+O subprocesso `ladspa_host.py` suporta 1 ou 2 canais PCM, usando os índices de porta LADSPA da biblioteca. Plugins 2x2 operam em uma única instância com as duas entradas/saídas conectadas; plugins 1x1 operam em instâncias independentes para esquerda e direita, evitando crossfeed inadvertido. Os parâmetros de entrada são passados como valores numéricos por porta após validação, mas ainda não interpretam as pistas de escala do descritor. Continua offline sem acesso aos módulos PipeWire nem alteração dos perfis BAM.

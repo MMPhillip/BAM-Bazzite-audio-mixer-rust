@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.25 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.26 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -122,6 +122,24 @@ python3 ~/.local/share/bam-mixer-v0938/backend/ladspa_host.py \
 ```
 
 O teste automatizado compila uma biblioteca LADSPA real e comprova que o sinal de saída foi transformado; testa também entrada intacta, falha do subprocesso, tempo limite e bypass obrigatório ao vivo. O objetivo futuro é ampliar para estéreo, LV2, parâmetros completos, host isolado persistente e ligação às rotas Monitor/Stream **apenas após teste de estabilidade em hardware**. Nesta versão o plugin continua em bypass na interface e nenhuma cadeia toca áudio do usuário.
+
+## LADSPA estéreo e portas de controle (v0.9.38.26)
+
+O host LADSPA separado agora processa arquivos WAV PCM16 mono **ou estéreo** de até 10 segundos. Plugins estéreo nativos (duas entradas/saídas) processam os dois canais na mesma instância; efeitos mono são instanciados separadamente para esquerda/direita. Isso evita misturar os canais durante o processamento. O processamento é offline e não altera nenhum módulo, ponte, medidor ou fader PipeWire.
+
+Parâmetros de controle de entrada são aceitos pelo **índice da porta LADSPA**. Para renderizar um arquivo WAV estéreo de teste, com controle 4 = 0.5 e controle 5 = 0.125:
+
+```bash
+python3 "$HOME/.local/share/bam-mixer-v0938/backend/ladspa_host.py" \
+  --render --plugin "ladspa:meu-efeito.so" \
+  --input "$HOME/Downloads/entrada-estereo.wav" \
+  --output "$HOME/Downloads/saida-estereo.wav" \
+  --gain 1.0 --controls-json '{"4":0.5,"5":0.125}'
+```
+
+Os índices dependem da implementação de cada plugin; o exemplo apenas ilustra a sintaxe. A opção `--gain` continua fornecendo o valor da primeira porta de controle, salvo quando especificada em `--controls-json`. As demais portas de controle de entrada começam em zero quando não especificadas: os valores-padrão e limites específicos de cada plugin **ainda não são extraídos dos metadados LADSPA**. Valores inválidos, não finitos, portas inexistentes e arquivos fora do limite são recusados. Continue usando somente plugins Linux confiáveis; execução em subprocesso não constitui isolamento de segurança completo.
+
+Os testes compilam plugins LADSPA reais em C para estéreo/múltiplos parâmetros e para mono, verificando resultados por canal, preservação do WAV original e falhas sem saída parcial. **DSP em tempo real não está habilitado**; cadeias de efeitos dos canais continuam em bypass e o áudio Monitor/Stream não é alterado. Próxima etapa: metadados LADSPA (hints/escala) e host persistente com caminho de bypass estável, antes de qualquer integração ao áudio ao vivo.
 
 ## Estado do projeto
 
