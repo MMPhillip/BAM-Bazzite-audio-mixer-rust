@@ -68,3 +68,8 @@ Depois da correção de IDs duplicados, foi observada a mensagem `Fluxo da ponte
 ## v0.9.38.23 — nono canal fixo Chat e migração declarativa
 
 Adicionado `bam_chat` ao pool de nove sinks para instalações novas e aos limites do backend/UI/medidores. Em instalações antigas de oito sinks, a atualização do aplicativo mantém os oito disponíveis e não envia áudio ao Chat enquanto `bam_chat` estiver ausente. Um utilitário separado `bam-enable-chat.py` adiciona somente o novo arquivo `97-bam-chat.conf` sem reiniciar PipeWire ou substituir a configuração dos oito sinks. O perfil Chat é acrescentado sem reatribuir nomes/slots ou aplicações existentes, com backup exato. Apps são associados ao Chat explicitamente pelo usuário. Novos testes protegem idempotência, integridade dos perfis, compatibilidade e conflitos. Validação no Bazzite real ainda pendente.
+
+
+## v0.9.38.24 — fundação do sistema de plugins nativos
+
+`backend/plugins.py` implementa catálogo passivo de LV2/LADSPA/CLAP/VST3 Linux dentro de uma pasta selecionada pelo usuário (busca recursiva sem seguir links). `plugins.json` preserva pasta, cadeias independentes por canal com bypass obrigatório e presets. `tools/bam-plugins.py` e operações API permitem gerenciamento sem tocar em módulos PipeWire ou carregar bibliotecas. LV2/LADSPA são formatos prioritários para o host DSP futuro; CLAP/VST3 ficam catalogados. Não há Wine, Yabridge, Carla ou suporte a plugins Windows. Testes garantem isolamento da interface de áudio, bloqueio de execução prematura, persistência e segurança de caminhos. Interface gráfica de gerenciamento, host nativo, execução de efeitos, isolamento e parâmetros ainda pendentes.
