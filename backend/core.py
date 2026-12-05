@@ -9,7 +9,7 @@ import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
 
-VERSION = '0.9.38.21'
+VERSION = '0.9.38.22'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -323,17 +323,33 @@ def verified_bridge_stream(mid, spec, label, timeout=3.0):
         raise AudioError('Destino da ponte indisponível: '+str(dest))
     deadline=time.monotonic()+timeout
     seen=0
+    wrong_sink=None
     while True:
+        # Check ownership on every attempt: never follow another module's
+        # playback stream, even during a delayed WirePlumber negotiation.
+        if not matches(module_table().get(mid),spec):
+            raise AudioError('Ponte mudou de identidade durante validação: '+label)
         entries=module_owner_streams().get(mid,[])
         seen=len(entries)
         if seen==1:
             item=entries[0]
-            if type(item.get('index')) is not int or item.get('sink') != sink_idx:
-                raise AudioError('Fluxo da ponte não corresponde à saída registrada: '+label)
-            return item
+            if type(item.get('index')) is not int:
+                raise AudioError('Fluxo da ponte sem identificador válido: '+label)
+            # The bridge may initially appear on its former/default output.
+            # Give the policy manager the same bounded publication window
+            # already allowed for an absent stream; never accept a wrong sink.
+            current_sink=item.get('sink')
+            if type(current_sink) is int and current_sink==sink_idx:
+                return item
+            wrong_sink=current_sink
         if seen>1:
             raise AudioError('Ponte com múltiplos fluxos; operação bloqueada: '+label)
         if time.monotonic() >= deadline:
+            if seen==1:
+                raise AudioError(
+                    'Fluxo da ponte não corresponde à saída registrada: ' +
+                    label + ' (esperado=' + str(sink_idx) +
+                    ', observado=' + str(wrong_sink) + ')')
             raise AudioError(f'Ponte sem fluxo após {timeout:.1f}s: {label} (módulo {mid}, destino {dest})')
         time.sleep(0.08)
 

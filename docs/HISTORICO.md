@@ -58,3 +58,8 @@ Causa confirmada em Bazzite: perfil Game tinha `apps=['steam','wine64-preloader'
 ## v0.9.38.21 — alias duplicado no manifesto de pontes PipeWire
 
 Diagnóstico real do Bazzite: `mon:game => 536870925` e `str:browser => 536870925`, enquanto módulo 536870925 corresponde ao loopback de `bam_browser.monitor` para `bam_stream_master_v1`. A inicialização agora elimina apenas o alias falso quando existe um único dono confirmado e preserva backup exato do manifesto runtime. Não descarrega a ponte compartilhada, não altera defaults ou configurações de canais, e recusa casos ambíguos. Testes unitários verificam o caso observado. Teste real com PipeWire ainda pendente.
+
+
+## v0.9.38.22 — validação tolerante à estabilização da ponte Monitor
+
+Depois da correção de IDs duplicados, foi observada a mensagem `Fluxo da ponte não corresponde à saída registrada: mon:browser novo` ao trocar saída Monitor. A verificação de um loopback recém-criado agora permite que o destino se estabilize durante a janela de espera limitada, conservando validação de identidade do módulo a cada tentativa. Nunca considera correta uma saída diferente da solicitada. Em caso de divergência persistente, a mensagem informa índices esperado/observado e preserva a recusa. Regressões incluem transição, divergência persistente, múltiplos fluxos e identidade alterada. Verificação em PipeWire/Wayland real pendente.
