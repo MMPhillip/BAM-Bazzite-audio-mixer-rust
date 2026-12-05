@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.23 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.24 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -87,6 +87,24 @@ systemctl --user start bam-mixer-v0938.service
 Cada etapa só deve ser executada se a anterior for aprovada. O Chat será ativado no próximo login/sessão PipeWire; **não reinicie PipeWire durante áudio em uso**. Verifique a presença do novo sink após entrar novamente com `python3 ~/Downloads/bam-fetch-update.py --chat-verify` ou `pactl list short sinks | grep bam_chat`. Depois, arraste o app desejado para Chat. Não há transferência automática de Discord ou de qualquer outro aplicativo. Para desfazer somente a declaração adicional do sink, use `python3 tools/bam-enable-chat.py --rollback` de uma cópia do repositório; isso não descarrega nada ao vivo.
 
 Os testes automatizados não comprovam funcionamento no Bazzite real. A migração foi desenhada para preservar as pontes antigas e recusar rotas para sinks inexistentes.
+
+## Sistema de plugins Linux — fundação segura (v0.9.38.24)
+
+O BAM começa a recuperar a arquitetura de efeitos solicitada: **LV2 e LADSPA primeiro**, suporte previsto posteriormente para CLAP/VST3 Linux e efeitos próprios. Por enquanto, os quatro formatos entram no **catálogo de arquivos**; nenhum é processado/instanciado no fluxo de áudio. Windows, Wine, Yabridge e Carla não fazem parte da solução.
+
+A pesquisa é restrita a **uma pasta escolhida pelo usuário e suas subpastas**, salva em `~/.config/bam-mixer-v0938/plugins.json`. Links simbólicos são ignorados, sem busca automática fora da pasta. Cadeias por canal (`ch-...`) e presets persistem separadamente dos canais/volumes. Novas entradas ficam em bypass obrigatório; tentar ligar DSP que ainda não existe é recusado, sem simular processamento.
+
+Em uma cópia do repositório:
+```bash
+python3 tools/bam-plugins.py folder "$HOME/MeusPluginsLinux"
+python3 tools/bam-plugins.py list
+python3 tools/bam-plugins.py add ch-chat lv2:NomeDoEfeito.lv2
+python3 tools/bam-plugins.py save-preset ch-chat "Voz"
+python3 tools/bam-plugins.py status
+```
+Adapte os caminhos e IDs à saída listada: `ch-chat` pode variar no perfil existente. A ferramenta pode ser usada independentemente da interface GTK. Também estão disponíveis operações de configuração via API local `plugins_status`, `plugins_folder`, `plugins_add`, `plugins_remove`, `plugins_bypass`, `plugins_save_preset`, `plugins_load_preset`.
+
+**Ainda pendente antes de considerar plugins funcionais:** integração de host DSP nativo isolado, parâmetros de efeitos, processamento em tempo real por canal Monitor/Stream, testes de falhas/bypass sem interrupções e interface gráfica para os plugins. Não use este catálogo como se os efeitos já estivessem ativos.
 
 ## Estado do projeto
 
