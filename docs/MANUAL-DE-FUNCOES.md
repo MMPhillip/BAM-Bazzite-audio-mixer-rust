@@ -653,3 +653,12 @@ Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes 
 - `tools/bam-plugins.py`: CLI local equivalente; não necessita GTK, PipeWire ou conexão de áudio
 
 **Limitação atual explícita:** o gerenciamento está pronto, mas ainda não há host LV2/LADSPA, execução de efeitos, parâmetros editáveis nem renderização da interface de plugins. Não confundir arquivo catalogado com plugin de áudio funcionando.
+
+
+## LADSPA mono offline (v0.9.38.25)
+
+- `ladspa_host.render(plugin_id, infile, outfile, gain, timeout)`: valida plugin LADSPA selecionado, lê WAV PCM mono/16 bits, executa subprocesso isolado e escreve outro WAV com proteção contra sobrescrita; nunca altera a rota PipeWire
+- `ladspa_host._worker(library, rate, frames_count, gain)`: recebe PCM float32 via stdin, aplica limites de CPU/memória e chama o host LADSPA no filho
+- `ladspa_host._run_native(library, frames, sample_rate, gain)`: acessa ABI LADSPA (instantiate, connect_port, activate, run, deactivate, cleanup) e só aceita 1 porta de entrada e 1 de saída de áudio, com no máximo um controle de entrada
+
+**Restrições:** arquivo até 10 s, WAV mono PCM16, 8–192 kHz; somente biblioteca LADSPA Linux confiável catalogada na pasta escolhida. Execução separada isola travamento do plugin do controlador BAM, mas **não protege contra ações maliciosas de uma biblioteca de terceiros**. Nenhum efeito modifica áudio ao vivo; bypass continua obrigatório.
