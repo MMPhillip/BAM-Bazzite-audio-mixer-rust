@@ -146,6 +146,48 @@ def load_config():
     return obj
 
 
+
+def ensure_chat_channel():
+    """Append a ninth independent Chat card without changing any saved card.
+
+    The existing eight IDs, sink mappings, gains, and application memberships
+    are never renamed or repurposed. Save original bytes before first migration.
+    """
+    import uuid
+    with config_lock():
+        original = load_config()
+        channels = original['channels']
+        if any(isinstance(p, dict) and p.get('slot') == 'chat'
+               for p in channels.values()):
+            return False
+        if len(channels) >= MAX_CHANNELS:
+            raise ValueError('Perfil já contém nove canais sem slot Chat')
+        # Validate old data first: never silently repair unrelated corruption.
+        assign_pool_slots(channels)
+        member_owners(original)
+        key = 'ch-chat'
+        while key in channels:
+            key = 'ch-chat-' + uuid.uuid4().hex[:12]
+        channels[key] = {'name': 'Chat', 'slot': 'chat', 'enabled': True,
+                         'apps': [], 'monitor_volume': 100,
+                         'stream_volume': 100, 'stream_enabled': True}
+        assign_pool_slots(channels)
+        member_owners(original)
+        backup = CONFIG_PATH.with_name(
+            'channels.before-chat-' + str(time.time_ns()) + '.json')
+        if CONFIG_PATH.is_file():
+            raw = CONFIG_PATH.read_bytes()
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'wb') as output:
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+        atomic_json(CONFIG_PATH, original)
+        print('BAM: canal Chat registrado sem alterar os oito anteriores.' +
+              (' Backup: ' + str(backup) if backup.is_file() else ''), flush=True)
+        return True
+
+
 def normalize_key(s):
     s = s.strip().lower()
     s = ALIAS.get(s, s)
