@@ -639,3 +639,17 @@ Transformação do estado do backend em dados exibidos pela interface.
 ## Canal dedicado Chat (v0.9.38.23)
 
 Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes independentes e nome livre no cartão. Não altera o canal Browser/Game nem move automaticamente aplicativos. Depois de instalar a declaração do sink e entrar novamente na sessão, associe o Discord ou aplicativo de chat desejado pelo seletor ou Drag & Drop. Se o sink Chat ainda estiver pendente de carregamento, o cartão é indicado como aguardando sink e não aceita roteamento, evitando silêncio. O limite de aplicativos associados por canal permanece oito; o número de canais passou para nove.
+
+
+## API de catálogo de plugins (v0.9.38.24)
+
+- `plugins.set_folder(folder)`: registra caminho absoluto de pesquisa escolhido, persistido em plugins.json
+- `plugins.scan()`: cataloga itens LV2/LADSPA/CLAP/VST3 Linux na pasta e subpastas, sem executar plugins e sem seguir links simbólicos
+- `plugins.add(channel, plugin_id)`: inclui uma etapa da cadeia do cartão, obrigatoriamente em bypass
+- `plugins.remove(channel, position)`: remove etapa da cadeia, sem alterar roteamento de áudio
+- `plugins.bypass(channel, position, True)`: mantém bypass; desativar bypass sem DSP disponível é recusado
+- `plugins.save_preset` / `load_preset`: salva e recupera a cadeia em bypass obrigatório
+- `plugins.status()`: expõe catálogo, cadeias, presets e sinalizador `dsp_enabled: false`
+- `tools/bam-plugins.py`: CLI local equivalente; não necessita GTK, PipeWire ou conexão de áudio
+
+**Limitação atual explícita:** o gerenciamento está pronto, mas ainda não há host LV2/LADSPA, execução de efeitos, parâmetros editáveis nem renderização da interface de plugins. Não confundir arquivo catalogado com plugin de áudio funcionando.
