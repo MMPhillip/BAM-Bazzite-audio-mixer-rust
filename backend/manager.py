@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 
 VERSION = '0.4.4'
-MAX_CHANNELS = 8
+MAX_CHANNELS = 9
 # Hardware-independent, stable Pulse/PipeWire virtual playback destinations.
 # These identifiers NEVER derive from a card label, app name, or process ID.
 POOL_SLOTS = ('browser', 'music', 'system', 'game',
-              'aux_1', 'aux_2', 'aux_3', 'aux_4')
+              'aux_1', 'aux_2', 'aux_3', 'aux_4', 'chat')
 POOL_SINKS = {slot: 'bam_' + slot for slot in POOL_SLOTS}
 
 def is_pool_sink(name):
@@ -46,7 +46,7 @@ def assign_pool_slots(channels):
     Duplicate/invalid slots fail closed; no configuration is overwritten.
     """
     if not isinstance(channels, dict) or len(channels) > MAX_CHANNELS:
-        raise ValueError('Número de cartões incompatível com o pool de oito saídas')
+        raise ValueError('Número de cartões incompatível com o pool de nove saídas')
     used = set()
     for key, profile in channels.items():
         slot = profile.get('slot')
@@ -317,7 +317,7 @@ def create_output(name):
     with config_lock():
         config = load_config()
         if len(config['channels']) >= MAX_CHANNELS:
-            raise ValueError('Limite de 8 saídas atingido')
+            raise ValueError('Limite de 9 saídas atingido')
         key = 'ch-' + uuid.uuid4().hex[:20]
         while key in config['channels']:
             key = 'ch-' + uuid.uuid4().hex[:20]
@@ -594,7 +594,7 @@ def put_channel(key, name=None, stream_enabled=None, monitor_volume=None, stream
             raise ValueError('Aplicativo já pertence a outro canal')
         if key not in channels:
             if len(channels) >= MAX_CHANNELS:
-                raise ValueError('Limite de 8 canais atingido')
+                raise ValueError('Limite de 9 canais atingido')
             channels[key] = {'name': key.title(), 'stream_enabled': True,
                              'monitor_volume': 100, 'stream_volume': 100}
             assign_pool_slots(channels)
