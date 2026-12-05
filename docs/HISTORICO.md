@@ -73,3 +73,8 @@ Adicionado `bam_chat` ao pool de nove sinks para instalações novas e aos limit
 ## v0.9.38.24 — fundação do sistema de plugins nativos
 
 `backend/plugins.py` implementa catálogo passivo de LV2/LADSPA/CLAP/VST3 Linux dentro de uma pasta selecionada pelo usuário (busca recursiva sem seguir links). `plugins.json` preserva pasta, cadeias independentes por canal com bypass obrigatório e presets. `tools/bam-plugins.py` e operações API permitem gerenciamento sem tocar em módulos PipeWire ou carregar bibliotecas. LV2/LADSPA são formatos prioritários para o host DSP futuro; CLAP/VST3 ficam catalogados. Não há Wine, Yabridge, Carla ou suporte a plugins Windows. Testes garantem isolamento da interface de áudio, bloqueio de execução prematura, persistência e segurança de caminhos. Interface gráfica de gerenciamento, host nativo, execução de efeitos, isolamento e parâmetros ainda pendentes.
+
+
+## v0.9.38.25 — primeira execução DSP LADSPA isolada, offline
+
+Implementado `backend/ladspa_host.py` com ABI LADSPA nativa executada em subprocesso descartável para renderização WAV PCM mono de curta duração. Validação de plugin pelo catálogo, saída separada com gravação exclusiva, timeout e limites básicos de recursos. Teste de integração compila plugin LADSPA de ganho e verifica amostras efetivamente processadas, além de falha/timeout sem interromper API ou sobrescrever WAV original. Roteamento PipeWire, faders, Monitor/Stream e bypass da cadeia ativa continuam inalterados: ainda não existe processamento DSP ao vivo.
