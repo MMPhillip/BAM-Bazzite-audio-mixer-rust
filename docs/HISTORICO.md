@@ -53,3 +53,8 @@ O comando `tools/bam-fetch-update.py` funciona após baixar apenas um arquivo do
 ## v0.9.38.20 — recuperação de perfil protegido e API offline
 
 Causa confirmada em Bazzite: perfil Game tinha `apps=['steam','wine64-preloader','gnome-shell']`; `manager.member_owners` rejeitava `gnome-shell` durante o boot, antes de criar `control.sock`. O backend agora repara **somente associações internas proibidas** durante a leitura do perfil, com backup exato antes da gravação atômica. Chaves de canal, volumes, saídas e outros aplicativos são mantidos. Testes cobrem preservação, idempotência, backup, falhas e bloqueio de novas associações internas. Validação de integração em Bazzite permanece pendente.
+
+
+## v0.9.38.21 — alias duplicado no manifesto de pontes PipeWire
+
+Diagnóstico real do Bazzite: `mon:game => 536870925` e `str:browser => 536870925`, enquanto módulo 536870925 corresponde ao loopback de `bam_browser.monitor` para `bam_stream_master_v1`. A inicialização agora elimina apenas o alias falso quando existe um único dono confirmado e preserva backup exato do manifesto runtime. Não descarrega a ponte compartilhada, não altera defaults ou configurações de canais, e recusa casos ambíguos. Testes unitários verificam o caso observado. Teste real com PipeWire ainda pendente.

@@ -9,7 +9,7 @@ import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
 
-VERSION = '0.9.38.20'
+VERSION = '0.9.38.21'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -251,6 +251,52 @@ def owned_modules():
         raise AudioError('Manifesto de propriedade inválido')
     return obj
 
+def valid_owned_entries(owned, specs, modules):
+    """Drop only a duplicated *alias* whose ID belongs to one verified bridge.
+
+    A live module is never unloaded here. Reject ambiguous ownership or
+    unrelated mismatches rather than guessing and mutating a foreign module.
+    """
+    if not isinstance(owned, dict):
+        raise AudioError('Registro de pontes inválido')
+    by_id = {}
+    for key, mid in owned.items():
+        if key not in specs or type(mid) is not int:
+            raise AudioError('Registro de ponte desconhecido: ' + str(key))
+        by_id.setdefault(mid, []).append(key)
+    clean = dict(owned)
+    removed = []
+    for mid, labels in by_id.items():
+        if len(labels) <= 1:
+            continue
+        valid = [label for label in labels if matches(modules.get(mid), specs[label])]
+        if len(valid) != 1:
+            raise AudioError('Módulo compartilhado por pontes sem dono inequívoco: ' + str(mid))
+        for label in labels:
+            if label != valid[0]:
+                del clean[label]
+                removed.append(label)
+    return clean, removed
+
+
+def save_alias_repair(original, updated, target):
+    """Back up runtime ownership bytes before changing the ownership index."""
+    path = state_path()
+    if not path.is_file() or path.is_symlink():
+        raise AudioError('Registro de pontes sem arquivo regular')
+    raw = path.read_bytes()
+    if safe_read(path) != original:
+        raise AudioError('Registro de pontes mudou durante reparo')
+    backup = path.with_name('owned.before-alias-repair-' + str(time.time_ns()) + '.json')
+    fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as file:
+        file.write(raw)
+        file.flush()
+        os.fsync(file.fileno())
+    atomic(path, {'owner':OWNER,'target':target,'modules':updated})
+    return backup
+
+
 def module_owner_streams():
     result={}
     for item in json_list('sink-inputs'):
@@ -335,6 +381,15 @@ class Controller:
             previous_target=manifest.get('target')
             if previous_target!=chosen and any(mid in modules for mid in previous.values()):
                 raise AudioError('Monitor registrado mudou com pontes ainda presentes; desligue o controlador antes de trocar')
+            if previous_target == chosen:
+                corrected, removed = valid_owned_entries(
+                    {k: v for k, v in previous.items() if k in self.specs},
+                    self.specs, modules)
+                if removed:
+                    backup = save_alias_repair(manifest, corrected, chosen)
+                    print('BAM: referências duplicadas corrigidas: ' +
+                          ', '.join(removed) + ' | backup: ' + str(backup), flush=True)
+                    previous = corrected
             for key,mid in previous.items():
                 if type(mid) is not int:raise AudioError('Manifesto contém IDs inválidos')
                 if key not in self.specs:
@@ -411,7 +466,13 @@ class Controller:
     def _ensure_pair(self, slot, profiles):
         # Prewarm Monitor/Stream BEFORE moving an application's playback.
         # Never send a stream to a silent sink while its bridge is still loading.
-        if 'mon:'+slot in self.owned and 'str:'+slot in self.owned:return
+        if 'mon:'+slot in self.owned and 'str:'+slot in self.owned:
+            # Never mistake duplicate IDs for two independent routes.
+            mon_id=self.owned['mon:'+slot]
+            str_id=self.owned['str:'+slot]
+            if mon_id == str_id:
+                raise AudioError('Par Monitor/Stream com módulos duplicados: '+slot)
+            return
         if 'mon:'+slot in self.owned or 'str:'+slot in self.owned:
             raise AudioError('Par Monitor/Stream incompleto: '+slot)
         created=[]
