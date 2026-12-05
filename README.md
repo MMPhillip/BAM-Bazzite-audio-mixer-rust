@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.24 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.25 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -105,6 +105,23 @@ python3 tools/bam-plugins.py status
 Adapte os caminhos e IDs à saída listada: `ch-chat` pode variar no perfil existente. A ferramenta pode ser usada independentemente da interface GTK. Também estão disponíveis operações de configuração via API local `plugins_status`, `plugins_folder`, `plugins_add`, `plugins_remove`, `plugins_bypass`, `plugins_save_preset`, `plugins_load_preset`.
 
 **Ainda pendente antes de considerar plugins funcionais:** integração de host DSP nativo isolado, parâmetros de efeitos, processamento em tempo real por canal Monitor/Stream, testes de falhas/bypass sem interrupções e interface gráfica para os plugins. Não use este catálogo como se os efeitos já estivessem ativos.
+
+## LADSPA — primeiro processamento de áudio real, fora de linha (v0.9.38.25)
+
+`backend/ladspa_host.py` é o primeiro **host de DSP realmente funcional**. Em Linux, executa plugins LADSPA mono com 1 entrada, 1 saída e até um controle em um **processo filho separado**, para testar uma gravação WAV curta sem abrir DLLs no servidor BAM. O processo pode falhar sem derrubar a API principal e existe limite de tempo e memória. **Isso não é uma sandbox de segurança:** utilize somente plugins Linux confiáveis.
+
+A versão aceita WAV PCM mono, 16 bits, 8–192 kHz, com até 10 segundos, e gera outro WAV sem sobrescrever a entrada. O argumento `--gain` (0 a 4) é ligado à primeira porta de controle, caso exista. Não há alterações em PipeWire, pontes, faders, Monitor/Stream, configuração de canais ou cadeia de efeitos ativos. O renderizador usa apenas plugins LADSPA `.so` dentro da pasta já escolhida em `plugins.json`, identificados como `ladspa:arquivo.so`.
+
+Exemplo após selecionar a pasta com `tools/bam-plugins.py folder /caminho/plugins` e obter o ID com `list`:
+
+```bash
+python3 ~/.local/share/bam-mixer-v0938/backend/ladspa_host.py \
+  --render --plugin "ladspa:meu-plugin.so" \
+  --input "$HOME/Downloads/teste-mono.wav" \
+  --output "$HOME/Downloads/teste-processado.wav" --gain 0.8
+```
+
+O teste automatizado compila uma biblioteca LADSPA real e comprova que o sinal de saída foi transformado; testa também entrada intacta, falha do subprocesso, tempo limite e bypass obrigatório ao vivo. O objetivo futuro é ampliar para estéreo, LV2, parâmetros completos, host isolado persistente e ligação às rotas Monitor/Stream **apenas após teste de estabilidade em hardware**. Nesta versão o plugin continua em bypass na interface e nenhuma cadeia toca áudio do usuário.
 
 ## Estado do projeto
 
