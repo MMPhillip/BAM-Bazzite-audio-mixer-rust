@@ -78,3 +78,8 @@ Adicionado `bam_chat` ao pool de nove sinks para instalações novas e aos limit
 ## v0.9.38.25 — primeira execução DSP LADSPA isolada, offline
 
 Implementado `backend/ladspa_host.py` com ABI LADSPA nativa executada em subprocesso descartável para renderização WAV PCM mono de curta duração. Validação de plugin pelo catálogo, saída separada com gravação exclusiva, timeout e limites básicos de recursos. Teste de integração compila plugin LADSPA de ganho e verifica amostras efetivamente processadas, além de falha/timeout sem interromper API ou sobrescrever WAV original. Roteamento PipeWire, faders, Monitor/Stream e bypass da cadeia ativa continuam inalterados: ainda não existe processamento DSP ao vivo.
+
+
+## v0.9.38.26 — host LADSPA estéreo offline e parâmetros por porta
+
+O host LADSPA foi expandido para WAV mono/estéreo, plugins 2x2 estéreo em uma instância, ou processamento estéreo por dois exemplares isolados de um plugin 1x1 mono. Controles LADSPA podem ser fornecidos por índices numéricos válidos em JSON, mantendo `--gain` como padrão do primeiro controle. Os testes compilam uma biblioteca C estéreo com ganho e deslocamento para verificar que esquerda e direita não se misturam; também verificam fallback dual-mono, mono preexistente e falhas de subprocesso sem alterar arquivo original. Continua estritamente offline, sem alterar PipeWire/OBS ou habilitar DSP ao vivo. Hints LADSPA e defaults específicos dos plugins ainda não estão implementados.
