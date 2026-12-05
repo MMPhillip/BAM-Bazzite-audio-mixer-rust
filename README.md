@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.20 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.21 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -57,6 +57,10 @@ O bootstrap executa o atualizador sucessivo com código correspondente à versã
 Uma associação antiga de `gnome-shell` no canal Game fazia o serviço encerrar com `Protected/internal app: it cannot become a channel`, e a interface exibia `API OFFLINE`. A partir desta versão, o backend detecta apenas associações de aplicativos internos proibidos, cria uma **cópia exata do perfil original** (`channels.before-protected-fix-*.json`) e remove somente esses membros. Mantém identidade, nome, slot, volume e os outros aplicativos de cada canal. O importador de perfis legados também filtra membros internos sem modificar o perfil de origem. Configurações não relacionadas ou malformadas continuam sujeitas à validação estrita, sem sobrescrever dados silenciosamente.
 
 **Importante:** a atualização de código não inicia ou reinicia serviços. Para instalações com API offline, feche a interface, execute o atualizador da versão e só então reinicie manualmente `bam-mixer-v0938.service`. A correção ainda requer teste no Bazzite real.
+
+## Recuperação de alias duplicado no Monitor (v0.9.38.21)
+
+Foi observado no Bazzite que `mon:game` e `str:browser` apontavam simultaneamente ao módulo `536870925`, embora o módulo fosse de fato a ponte `str:browser`. No próximo início do controlador, quando encontra **um único dono verificado** por ID duplicado, o BAM preserva o módulo original, salva o registro antigo e remove apenas a referência falsa. Não descarrega os módulos de outros aplicativos nem reinicia o PipeWire. Referências ambíguas continuam bloqueadas. Os testes reproduzem exatamente o par de IDs observado. A correção precisa ser validada no sistema real antes de ser considerada estável.
 
 ## Estado do projeto
 
