@@ -40,3 +40,8 @@ O backend guarda perfis e preferências sob os diretórios de configuração do 
 ## Plugins (iniciado na v0.9.38.24)
 
 A arquitetura futura terá: catálogo de plugins Linux, configuração persistente de cadeias por canal, host DSP **separado da GTK** e adaptador de áudio com bypass e recuperação de falhas, evitando interferir na rota Monitor/Stream. A fundação atual está em `backend/plugins.py`, com API e CLI; executa somente leitura de diretórios e gravação de JSON, **sem carregar bibliotecas nativas nem módulos PipeWire**. Um único diretório de pesquisa escolhido pelo usuário, inclusive subpastas, sem varredura global. LV2/LADSPA são a primeira prioridade de execução; CLAP/VST3 Linux catalogados para integração posterior. Plugins Windows, Wine, Yabridge e Carla excluídos. Presets e cadeias são dados de configuração, não sinal de DSP ativo.
+
+
+## v0.9.38.25 — host LADSPA offline separado
+
+O módulo `backend/ladspa_host.py` executa a ABI LADSPA (descriptor, instantiate, connect_port, run, cleanup) apenas dentro de subprocesso, com limites para CPU/memória, renderizando arquivos WAV curtos. A API e a UI não importam nem carregam bibliotecas de plugins. Entrada e saída não se sobrepõem; falhas não substituem arquivos do usuário. A configuração de cadeia permanece em bypass e nenhuma porta PipeWire é alterada. Teste com módulo LADSPA real compilado em CI demonstra mudança das amostras; este host ainda não é engine de áudio em tempo real nem sandbox de segurança. Suporte estéreo, LV2, parâmetros e host persistente faltam implementar.
