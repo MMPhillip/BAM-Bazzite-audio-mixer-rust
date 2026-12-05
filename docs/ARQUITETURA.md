@@ -35,3 +35,8 @@ No OBS, selecione o monitor de `bam_stream_master_v1` como fonte de áudio Strea
 ## Estado persistente
 
 O backend guarda perfis e preferências sob os diretórios de configuração do usuário e arquivos de runtime sob `$XDG_RUNTIME_DIR`. O autostart tem registros em `~/.local/state/bam-startup-v09389/startup.log`. Os módulos do pool são definidos no PipeWire, não criados pelo processo BAM.
+
+
+## Plugins (iniciado na v0.9.38.24)
+
+A arquitetura futura terá: catálogo de plugins Linux, configuração persistente de cadeias por canal, host DSP **separado da GTK** e adaptador de áudio com bypass e recuperação de falhas, evitando interferir na rota Monitor/Stream. A fundação atual está em `backend/plugins.py`, com API e CLI; executa somente leitura de diretórios e gravação de JSON, **sem carregar bibliotecas nativas nem módulos PipeWire**. Um único diretório de pesquisa escolhido pelo usuário, inclusive subpastas, sem varredura global. LV2/LADSPA são a primeira prioridade de execução; CLAP/VST3 Linux catalogados para integração posterior. Plugins Windows, Wine, Yabridge e Carla excluídos. Presets e cadeias são dados de configuração, não sinal de DSP ativo.
