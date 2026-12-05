@@ -102,6 +102,31 @@ class ChatChannelTests(unittest.TestCase):
         self.assertEqual(manager.load_config()["channels"]["ch-test0"]["apps"],
                          original["channels"]["ch-test0"]["apps"])
 
+    def test_missing_chat_never_retargets_playing_app(self):
+        self.profile(["chat"])
+        manager.assign_app("ch-test0", "discord")
+        controller = core.Controller()
+        controller.target = "alsa_output.physical"
+        stream = {"index": 101, "sink": 701, "owner_module": None,
+                  "properties": {"application.id": "discord"}}
+        sinks = {name: n for n, name in enumerate(
+            list(core.POOL.values())[:-1], 100)}
+        with patch.object(core, "physical", return_value={controller.target}), \
+             patch.object(core, "current_config", return_value=manager.load_config()), \
+             patch.object(core, "sink_names", return_value=sinks), \
+             patch.object(core, "json_list", return_value=[stream]), \
+             patch.object(controller, "_move_playback") as moved, \
+             patch.object(controller, "reconcile_bridges", return_value={}):
+            self.assertEqual(controller.route_apps(), 0)
+            moved.assert_not_called()
+            with self.assertRaisesRegex(core.AudioError, "Chat"):
+                controller.route_apps(force_members={"discord"})
+            moved.assert_not_called()
+
+    def test_app_members_per_channel_remains_eight(self):
+        self.assertEqual(manager.MAX_CHANNELS, 9)
+        self.assertEqual(manager.MAX_APPS_PER_CHANNEL, 8)
+
     def test_chat_uses_independent_fixed_sink(self):
         keys = set(core.POOL.values())
         self.assertEqual(len(keys), 9)
