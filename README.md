@@ -1,6 +1,6 @@
 # BAM — Bazzite Audio Mixer
 
-> **Linha em preparação: v0.9.38.21 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
+> **Linha em preparação: v0.9.38.22 (Python/GTK4 + PipeWire)** — snapshot consolidado de desenvolvimento. O antigo protótipo Rust está preservado em `archive/legacy-rust-2026-11`, mas **não faz parte do aplicativo atual**.
 
 O BAM controla canais de áudio virtuais, com mixagens independentes **Monitor** e **Stream**, faders por canal, associação de aplicativos/fluxos e seleção de dispositivo de saída sem dependência de fabricante ou aplicativo.
 
@@ -61,6 +61,10 @@ Uma associação antiga de `gnome-shell` no canal Game fazia o serviço encerrar
 ## Recuperação de alias duplicado no Monitor (v0.9.38.21)
 
 Foi observado no Bazzite que `mon:game` e `str:browser` apontavam simultaneamente ao módulo `536870925`, embora o módulo fosse de fato a ponte `str:browser`. No próximo início do controlador, quando encontra **um único dono verificado** por ID duplicado, o BAM preserva o módulo original, salva o registro antigo e remove apenas a referência falsa. Não descarrega os módulos de outros aplicativos nem reinicia o PipeWire. Referências ambíguas continuam bloqueadas. Os testes reproduzem exatamente o par de IDs observado. A correção precisa ser validada no sistema real antes de ser considerada estável.
+
+## Verificação de destino Monitor durante troca de saída (v0.9.38.22)
+
+Corrige uma falha observada no Bazzite: `Fluxo da ponte não corresponde à saída registrada: mon:browser novo`. Após criar a ponte, o PipeWire/WirePlumber pode apresentar temporariamente um fluxo na saída antiga ou padrão antes de concluir a negociação. O BAM aguarda dentro do prazo máximo já existente (3 segundos), sempre verifica a identidade do módulo e **só aceita um único fluxo conectado à saída solicitada**. Se o destino continuar divergente, recusa a troca e informa índices esperado/observado, sem direcionar o áudio para um dispositivo não solicitado. Nenhuma nova manipulação automática de módulos, reinício do PipeWire ou alteração nos ganhos foi introduzida. Testes automatizados não substituem uma validação na sessão real.
 
 ## Estado do projeto
 
