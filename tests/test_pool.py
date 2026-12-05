@@ -66,7 +66,7 @@ class StagedPipeWirePoolTests(unittest.TestCase):
 
     def test_exact_nine_names(self):
         self.assertEqual(len(mod.NAMES), 9)
-        self.assertEqual(len(set(mod.NAMES)), 8)
+        self.assertEqual(len(set(mod.NAMES)), 9)
         self.assertEqual(mod.NAMES, ('bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat'))
 
     def test_config_has_nine_modules_and_no_bridges(self):
