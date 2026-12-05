@@ -79,6 +79,24 @@ O instalador prepara pool, backend, UI, serviço de usuário, atalho e autostart
 
 **Não use esta opção sobre um BAM existente:** arquivos conhecidos, atalhos e unidades em conflito fazem a instalação ser recusada. O script não remove diretórios antigos nem tenta resolver serviços legados automaticamente. Depois de parar a API, pode ser revertido com `python3 tools/bam-deploy.py --rollback`, somente se todos os arquivos forem idênticos aos instalados.
 
+## Migração do pool antigo para nove canais — Chat (v0.9.38.23)
+
+O novo cartão `Chat` usa uma saída própria `bam_chat`; não é um alias de Game, Browser ou Aux. **Não apague nem substitua `96-bam-fixed-sinks.conf` da instalação existente.** O processo de atualização normal substitui apenas arquivos do programa. Para tornar o nono sink persistente, adicione o arquivo suplementar com o inicializador atualizado:
+
+```bash
+curl -fL https://raw.githubusercontent.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/main/tools/bam-fetch-update.py -o ~/Downloads/bam-fetch-update.py
+systemctl --user stop bam-mixer-v0938.service
+python3 ~/Downloads/bam-fetch-update.py --check
+python3 ~/Downloads/bam-fetch-update.py --upgrade
+python3 ~/Downloads/bam-fetch-update.py --chat-check
+python3 ~/Downloads/bam-fetch-update.py --chat-install
+systemctl --user start bam-mixer-v0938.service
+```
+
+Pare em qualquer erro de pré-checagem. `--chat-install` somente grava `97-bam-chat.conf` e não toca em sinks ou módulos já carregados. O Chat fica aguardando até a próxima sessão PipeWire/login. Depois de sair e entrar novamente no GNOME, verifique com `python3 ~/Downloads/bam-fetch-update.py --chat-verify`. Não reinicie o PipeWire enquanto estiver usando áudio/OBS. Os perfis de até oito canais preexistentes preservam seus nomes, IDs e volumes; o novo Chat é acrescentado vazio e pode receber aplicações manualmente.
+
+Em instalação limpa, o instalador unificado e `instalar-pool.py` já usam o pool integral de nove sinks. Não aplique o instalador limpo sobre o sistema existente.
+
 ## Pré-requisitos
 
 - Bazzite/Fedora com PipeWire, pipewire-pulse, WirePlumber, `pactl`, Python 3 e GTK4/PyGObject.
