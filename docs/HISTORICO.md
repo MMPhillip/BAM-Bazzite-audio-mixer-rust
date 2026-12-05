@@ -63,3 +63,8 @@ Diagnóstico real do Bazzite: `mon:game => 536870925` e `str:browser => 53687092
 ## v0.9.38.22 — validação tolerante à estabilização da ponte Monitor
 
 Depois da correção de IDs duplicados, foi observada a mensagem `Fluxo da ponte não corresponde à saída registrada: mon:browser novo` ao trocar saída Monitor. A verificação de um loopback recém-criado agora permite que o destino se estabilize durante a janela de espera limitada, conservando validação de identidade do módulo a cada tentativa. Nunca considera correta uma saída diferente da solicitada. Em caso de divergência persistente, a mensagem informa índices esperado/observado e preserva a recusa. Regressões incluem transição, divergência persistente, múltiplos fluxos e identidade alterada. Verificação em PipeWire/Wayland real pendente.
+
+
+## v0.9.38.23 — nono canal fixo Chat e migração declarativa
+
+Adicionado `bam_chat` ao pool de nove sinks para instalações novas e aos limites do backend/UI/medidores. Em instalações antigas de oito sinks, a atualização do aplicativo mantém os oito disponíveis e não envia áudio ao Chat enquanto `bam_chat` estiver ausente. Um utilitário separado `bam-enable-chat.py` adiciona somente o novo arquivo `97-bam-chat.conf` sem reiniciar PipeWire ou substituir a configuração dos oito sinks. O perfil Chat é acrescentado sem reatribuir nomes/slots ou aplicações existentes, com backup exato. Apps são associados ao Chat explicitamente pelo usuário. Novos testes protegem idempotência, integridade dos perfis, compatibilidade e conflitos. Validação no Bazzite real ainda pendente.
