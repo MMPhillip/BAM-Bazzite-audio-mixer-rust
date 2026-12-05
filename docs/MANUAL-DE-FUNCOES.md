@@ -662,3 +662,13 @@ Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes 
 - `ladspa_host._run_native(library, frames, sample_rate, gain)`: acessa ABI LADSPA (instantiate, connect_port, activate, run, deactivate, cleanup) e só aceita 1 porta de entrada e 1 de saída de áudio, com no máximo um controle de entrada
 
 **Restrições:** arquivo até 10 s, WAV mono PCM16, 8–192 kHz; somente biblioteca LADSPA Linux confiável catalogada na pasta escolhida. Execução separada isola travamento do plugin do controlador BAM, mas **não protege contra ações maliciosas de uma biblioteca de terceiros**. Nenhum efeito modifica áudio ao vivo; bypass continua obrigatório.
+
+
+## LADSPA estéreo e índices de portas (v0.9.38.26)
+
+- `ladspa_host.render(plugin_id, infile, outfile, gain=1.0, timeout=8.0, controls=None)`: processa WAV PCM16 mono/estéreo em subprocesso, com `controls` sendo mapa de porta numérica para valor, e retorna channels/sample_rate
+- `ladspa_host._run_native(library, channels, sample_rate, gain, controls)`: opera LADSPA mono em uma ou duas instâncias; plugins estéreo usam uma instância compartilhada para dois canais
+- `ladspa_host._validated_controls(gain, controls)`: rejeita portas/valores inválidos, não finitos ou excessivos
+- `ladspa_host._worker(..., channels, controls)`: protocolo float32 intercalado entre o processo pai e o host filho
+
+A ordem de portas e seus controles são específicos de cada biblioteca. Sem leitura de hints, valores-padrão LADSPA não são inferidos. Bypass ao vivo e Monitor/Stream seguem separados deste host de testes offline.
