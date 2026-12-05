@@ -32,7 +32,7 @@ CAPTURE_STALE_SECONDS = 0.70
 RETRY_SECONDS = 0.85
 # BAM v0.9.29 fixed pool names. These are not card labels.
 POOL_SINKS = frozenset(('bam_browser','bam_music','bam_system','bam_game',
-                        'bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4'))
+                        'bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat'))
 
 
 def recorder_command(binary, source):

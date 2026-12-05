@@ -22,7 +22,7 @@ systemctl --user is-active pipewire.service pipewire-pulse.service wireplumber.s
 echo
 echo '=== Estado do teste ==='
 if [[ "$verificacao" -eq 0 ]]; then
-    echo '8/8 saídas verificadas; confirme que a saída física continua padrão.'
+    echo '9/9 saídas verificadas; confirme que a saída física continua padrão.'
 else
     echo 'Pool incompleto ou serviços BAM indevidamente ativos; não reative legados.'
 fi

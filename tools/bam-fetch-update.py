@@ -28,6 +28,7 @@ MAX_ZIP_BYTES = 35 * 1024 * 1024
 MAX_UNCOMPRESSED = 30 * 1024 * 1024
 MAX_MEMBERS = 1600
 REQUIRED = frozenset(("VERSION.txt", "tools/bam-upgrade-repeatable.py",
+                      "tools/bam-enable-chat.py",
                       "backend/core.py", "backend/server.py",
                       "backend/manager.py", "ui/bam_ui.py",
                       "ui/bam_transport.py"))
@@ -110,7 +111,7 @@ def unpack_checked(data, dest):
 
 
 def run(mode, download=fetch_archive):
-    if mode not in ("inspect", "check", "upgrade"):
+    if mode not in ("inspect", "check", "upgrade", "chat-check", "chat-install", "chat-verify"):
         raise BootstrapError("Ação desconhecida")
     data = download()
     with tempfile.TemporaryDirectory(prefix="bam-safe-download-") as temp:
@@ -123,6 +124,13 @@ def run(mode, download=fetch_archive):
         if mode == "inspect":
             print("Download e verificação OK; nenhum arquivo instalado foi modificado.")
             return 0
+        if mode.startswith("chat-"):
+            command = {"chat-check":"--check", "chat-install":"--install",
+                       "chat-verify":"--verify"}[mode]
+            result = subprocess.run(
+                [sys.executable, str(directory / "tools/bam-enable-chat.py"), command],
+                cwd=directory, check=False)
+            return result.returncode
         action = "--check" if mode == "check" else "--upgrade"
         print("Executando pré-checagem" if mode == "check" else "Aplicando atualização com backup")
         result = subprocess.run([sys.executable, str(directory / "tools/bam-upgrade-repeatable.py"), action],
@@ -133,10 +141,12 @@ def run(mode, download=fetch_archive):
 def main():
     parser = argparse.ArgumentParser(description="BAM — baixar e atualizar sem clonar repositório")
     group = parser.add_mutually_exclusive_group(required=True)
-    for mode in ("inspect", "check", "upgrade"):
+    for mode in ("inspect", "check", "upgrade", "chat-check", "chat-install", "chat-verify"):
         group.add_argument("--" + mode, action="store_true")
     args = parser.parse_args()
-    mode = next(name for name in ("inspect", "check", "upgrade") if getattr(args, name))
+    mode = next(name for name in ("inspect", "check", "upgrade", "chat_check",
+                                "chat_install", "chat_verify") if getattr(args, name))
+    mode = mode.replace("_", "-")
     try:
         return run(mode)
     except (BootstrapError, OSError, ValueError, UnicodeError) as exc:

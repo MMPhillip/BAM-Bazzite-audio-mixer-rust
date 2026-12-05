@@ -1,7 +1,7 @@
 """BAM 0.9.38 — independent PipeWire pool controller.
 
 Owns ONLY v0938 bus sinks and bridge loopbacks. Never creates/unloads
-bam_browser..bam_aux_4; those belong to pipewire-pulse.conf.d from v0.9.33.
+bam_browser..bam_chat; those belong to pipewire-pulse.conf.d from v0.9.33.
 No G435 hardcoding, no default-sink writes, no automatic restart loop.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
 
-VERSION = '0.9.38.22'
+VERSION = '0.9.38.23'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -112,8 +112,11 @@ def physical():
 
 def ensure_pool():
     present=sink_names()
-    missing=set(POOL.values())-set(present)
-    if missing:raise AudioError('Pool PipeWire 8/8 incompleto: '+', '.join(sorted(missing)))
+    # Existing Bazzite installations retain their original eight sinks.
+    # Chat is provisioned separately for a subsequent PipeWire session.
+    required=set(POOL.values())-{'bam_chat'}
+    missing=required-set(present)
+    if missing:raise AudioError('Pool PipeWire 8/8 básico incompleto: '+', '.join(sorted(missing)))
     return present
 
 def unit_state(unit):
@@ -224,6 +227,7 @@ def current_config():
     # gnome-shell). Such a membership must not take the entire API offline.
     # Migrate only forbidden members and keep a byte-exact recovery copy.
     manager.repair_protected_members()
+    manager.ensure_chat_channel()
     prof=manager.load_config()
     manager.assign_pool_slots(prof['channels'])
     manager.member_owners(prof)
@@ -531,6 +535,8 @@ class Controller:
             live=self._live_slots(streams,sinks,profiles)
             self.last_active_slots=live
             for slot in SLOTS:
+                if slot == 'chat' and POOL[slot] not in sinks:
+                    continue
                 present=('mon:'+slot in self.owned or 'str:'+slot in self.owned)
                 if slot in live:
                     self.idle_since.pop(slot,None)
@@ -863,6 +869,10 @@ class Controller:
                 target_profile=profiles.get(owners.get(key))
                 if not target_profile or not target_profile.get('enabled',True):continue
                 dest=POOL[target_profile['slot']]
+                if dest not in sinks:
+                    if is_forced:
+                        raise AudioError('Saída Chat ainda indisponível; ative bam_chat na próxima sessão PipeWire')
+                    continue
                 if current==sinks.get(dest):continue
                 if not is_forced and (idx in self.manual_stream_overrides or current in pool_indices):
                     continue
@@ -896,7 +906,8 @@ class Controller:
                   sink_name=target,monitor_volume=pr['monitor_volume'],
                   stream_volume=pr['stream_volume'],stream_enabled=pr['stream_enabled'],
                   enabled=pr.get('enabled',True), observed_streams=count,
-                  routed_streams=routed,live_streams=live_streams,status=('staged' if not pr.get('enabled',True) else
+                  routed_streams=routed,live_streams=live_streams,status=('awaiting_sink' if target not in sinks else
+                      'staged' if not pr.get('enabled',True) else
                       'healthy' if count==routed else 'routing')))
             return dict(schema=1,version=VERSION,service='active',audio_error=None,channels=channels)
 
@@ -977,7 +988,7 @@ class Controller:
             return result
 
     def set_channel_output(self,req):
-        """Bind a card to any of the eight persistent virtual sinks.
+        """Bind a card to any of the nine persistent virtual sinks.
 
         A pool sink is a generic endpoint; it may receive arbitrary third-party
         playback. Swapping endpoints never modifies foreign stream destinations.
@@ -1071,7 +1082,7 @@ class Controller:
         with self.mutex:
             try:
                 # Never leave live applications attached to silent bam_* sinks
-                # when this controller is deliberately stopped. Pool stays 8/8.
+                # when this controller is deliberately stopped. Pool stays 8+Chat.
                 available=physical()
                 default=pactl('get-default-sink')
                 fallback=default if default in available else (self.target if self.target in available else None)

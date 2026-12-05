@@ -17,6 +17,7 @@ def archive(version="0.9.38.19", overrides=None):
     payloads = {
         "VERSION.txt": version + "\n",
         "tools/bam-upgrade-repeatable.py": "print('hello')\n",
+        "tools/bam-enable-chat.py": "# chat setup\n",
         "backend/core.py": "# core\n",
         "backend/server.py": "# server\n",
         "backend/manager.py": "# manager\n",

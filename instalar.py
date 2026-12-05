@@ -21,7 +21,7 @@ LEGACY=['bam-mixer-v0937.service','bam-audio.service','bam-rust-bridge-keeper.se
  'bam-rust-native-restore.service','bam-rust-stream-master-restore.service',
  'bam-rust-vlc-router.service','bam-mixer-boot-recovery.service',
  'bam-rust-native-restore-retry.timer','bam-rust-stream-master-restore.timer']
-POOL=['bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4']
+POOL=['bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat']
 
 def command(*args,allow_fail=False):
     proc=subprocess.run(args,capture_output=True,text=True,errors='replace',timeout=10)
@@ -36,7 +36,7 @@ def check():
         if s in ('active','activating','reloading'):states.append(unit)
     if states:raise RuntimeError('Serviços antigos ainda ativos: '+', '.join(states))
     sinks={line.split()[1] for line in command('pactl','list','short','sinks').splitlines() if len(line.split())>=2}
-    if set(POOL)-sinks:raise RuntimeError('Instale primeiro o pool v0.9.33; faltam: '+', '.join(sorted(set(POOL)-sinks)))
+    if set(POOL)-sinks:raise RuntimeError('Instale primeiro o pool de nove canais; faltam: '+', '.join(sorted(set(POOL)-sinks)))
     for x in ('backend/core.py','backend/server.py','backend/manager.py','ui/bam_ui.py','ui/bam_transport.py'):
         if not (BASE/x).is_file():raise RuntimeError('Arquivo ausente: '+x)
     # Monitor is selected dynamically by backend/core.py. Do not block installation
@@ -46,7 +46,7 @@ def check():
         print('AVISO: sem saída física padrão disponível agora; o Monitor aguardará uma saída.')
     if not shutil.which('parec') and not shutil.which('pacat'):
         print('AVISO: faltam parec/pacat; os medidores não terão amostragem')
-    print('Pré-checagem APROVADA: pool 8/8; BAM antigo inativo; saída física padrão: '+
+    print('Pré-checagem APROVADA: pool 9/9; BAM antigo inativo; saída física padrão: '+
           physical)
     return True
 

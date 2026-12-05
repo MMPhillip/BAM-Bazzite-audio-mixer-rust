@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 
 VERSION = '0.4.4'
-MAX_CHANNELS = 8
+MAX_CHANNELS = 9
 # Hardware-independent, stable Pulse/PipeWire virtual playback destinations.
 # These identifiers NEVER derive from a card label, app name, or process ID.
 POOL_SLOTS = ('browser', 'music', 'system', 'game',
-              'aux_1', 'aux_2', 'aux_3', 'aux_4')
+              'aux_1', 'aux_2', 'aux_3', 'aux_4', 'chat')
 POOL_SINKS = {slot: 'bam_' + slot for slot in POOL_SLOTS}
 
 def is_pool_sink(name):
@@ -46,7 +46,7 @@ def assign_pool_slots(channels):
     Duplicate/invalid slots fail closed; no configuration is overwritten.
     """
     if not isinstance(channels, dict) or len(channels) > MAX_CHANNELS:
-        raise ValueError('Número de cartões incompatível com o pool de oito saídas')
+        raise ValueError('Número de cartões incompatível com o pool de nove saídas')
     used = set()
     for key, profile in channels.items():
         slot = profile.get('slot')
@@ -144,6 +144,48 @@ def load_config():
     if not isinstance(obj, dict) or obj.get('schema') != 1 or not isinstance(obj.get('channels'), dict):
         raise RuntimeError('Unsupported channels.json schema; file was not modified')
     return obj
+
+
+
+def ensure_chat_channel():
+    """Append a ninth independent Chat card without changing any saved card.
+
+    The existing eight IDs, sink mappings, gains, and application memberships
+    are never renamed or repurposed. Save original bytes before first migration.
+    """
+    import uuid
+    with config_lock():
+        original = load_config()
+        channels = original['channels']
+        if any(isinstance(p, dict) and p.get('slot') == 'chat'
+               for p in channels.values()):
+            return False
+        if len(channels) >= MAX_CHANNELS:
+            raise ValueError('Perfil já contém nove canais sem slot Chat')
+        # Validate old data first: never silently repair unrelated corruption.
+        assign_pool_slots(channels)
+        member_owners(original)
+        key = 'ch-chat'
+        while key in channels:
+            key = 'ch-chat-' + uuid.uuid4().hex[:12]
+        channels[key] = {'name': 'Chat', 'slot': 'chat', 'enabled': True,
+                         'apps': [], 'monitor_volume': 100,
+                         'stream_volume': 100, 'stream_enabled': True}
+        assign_pool_slots(channels)
+        member_owners(original)
+        backup = CONFIG_PATH.with_name(
+            'channels.before-chat-' + str(time.time_ns()) + '.json')
+        if CONFIG_PATH.is_file():
+            raw = CONFIG_PATH.read_bytes()
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'wb') as output:
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+        atomic_json(CONFIG_PATH, original)
+        print('BAM: canal Chat registrado sem alterar os oito anteriores.' +
+              (' Backup: ' + str(backup) if backup.is_file() else ''), flush=True)
+        return True
 
 
 def normalize_key(s):
@@ -317,7 +359,7 @@ def create_output(name):
     with config_lock():
         config = load_config()
         if len(config['channels']) >= MAX_CHANNELS:
-            raise ValueError('Limite de 8 saídas atingido')
+            raise ValueError('Limite de 9 saídas atingido')
         key = 'ch-' + uuid.uuid4().hex[:20]
         while key in config['channels']:
             key = 'ch-' + uuid.uuid4().hex[:20]
@@ -594,7 +636,7 @@ def put_channel(key, name=None, stream_enabled=None, monitor_volume=None, stream
             raise ValueError('Aplicativo já pertence a outro canal')
         if key not in channels:
             if len(channels) >= MAX_CHANNELS:
-                raise ValueError('Limite de 8 canais atingido')
+                raise ValueError('Limite de 9 canais atingido')
             channels[key] = {'name': key.title(), 'stream_enabled': True,
                              'monitor_volume': 100, 'stream_volume': 100}
             assign_pool_slots(channels)

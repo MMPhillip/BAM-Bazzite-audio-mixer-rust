@@ -634,3 +634,8 @@ Transformação do estado do backend em dados exibidos pela interface.
 - `pool/` instala configurações permanentes: ele não deve ser invocado pela rotina de Drag & Drop ou a cada login.
 - Futuros módulos devem acrescentar documentação de assinatura, efeitos colaterais, operações de rollback e testes correspondentes neste arquivo.
 - **Inventário:** 400 funções e callbacks Python indexados neste snapshot.
+
+
+## Canal dedicado Chat (v0.9.38.23)
+
+Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes independentes e nome livre no cartão. Não altera o canal Browser/Game nem move automaticamente aplicativos. Depois de instalar a declaração do sink e entrar novamente na sessão, associe o Discord ou aplicativo de chat desejado pelo seletor ou Drag & Drop. Se o sink Chat ainda estiver pendente de carregamento, o cartão é indicado como aguardando sink e não aceita roteamento, evitando silêncio. O limite de aplicativos associados por canal permanece oito; o número de canais passou para nove.

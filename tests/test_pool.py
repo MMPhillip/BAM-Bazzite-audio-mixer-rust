@@ -64,16 +64,16 @@ class StagedPipeWirePoolTests(unittest.TestCase):
             res = fn(*args)
         return res, out.getvalue()
 
-    def test_exact_eight_names(self):
-        self.assertEqual(len(mod.NAMES), 8)
-        self.assertEqual(len(set(mod.NAMES)), 8)
-        self.assertEqual(mod.NAMES, ('bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4'))
+    def test_exact_nine_names(self):
+        self.assertEqual(len(mod.NAMES), 9)
+        self.assertEqual(len(set(mod.NAMES)), 9)
+        self.assertEqual(mod.NAMES, ('bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat'))
 
-    def test_config_has_eight_modules_and_no_bridges(self):
+    def test_config_has_nine_modules_and_no_bridges(self):
         data = mod.generated_config()
         self.assertIn('pulse.cmd = [', data)
-        self.assertEqual(data.count('cmd = "load-module"'), 8)
-        self.assertEqual(data.count('module-null-sink'), 9) # one explanatory comment
+        self.assertEqual(data.count('cmd = "load-module"'), 9)
+        self.assertEqual(data.count('module-null-sink'), 10) # one explanatory comment
         self.assertNotIn('module-loopback', data)
         self.assertNotIn('module-remap', data)
         for n in mod.NAMES:
@@ -175,13 +175,13 @@ class StagedPipeWirePoolTests(unittest.TestCase):
         self.devices.update(mod.NAMES)
         r,txt=self.silent(mod.verify, self.target)
         self.assertEqual(r,0)
-        self.assertIn('8/8',txt)
+        self.assertIn('9/9',txt)
 
     def test_verify_reports_0(self):
         self.silent(mod.apply, self.target)
         r,txt=self.silent(mod.verify, self.target)
         self.assertEqual(r,1)
-        self.assertIn('0/8',txt)
+        self.assertIn('0/9',txt)
 
     def test_rejects_root_for_apply(self):
         with patch.object(mod.os,'geteuid',return_value=0):
