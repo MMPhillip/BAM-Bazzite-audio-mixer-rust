@@ -1,5 +1,32 @@
 # Histórico de desenvolvimento e decisões
 
+[Início](../README.md) · [Arquitetura](ARQUITETURA.md) · [Diagnóstico](DIAGNOSTICO.md)
+
+## Pacotes posteriores ao código 0.9.38.26 da main
+
+O desenvolvimento do instalador consolidado avançou separadamente do checkout. O mesmo número 0.9.38.26 aparece no histórico de processamento LADSPA offline do GitHub e no instalador que serviu de base aos ajustes de áudio. Não se deve deduzir que os dois artefatos têm os mesmos arquivos.
+
+| Pacote | Mudança e resultado |
+| --- | --- |
+| 0.9.38.27 | Proteção da primeira reprodução, redução gradual de ganho na transferência e espera de 45 s antes de liberar pontes ociosas. O chiado breve persistiu. |
+| 0.9.38.28 | Pontes prontas para canais habilitados com associações. Reabrir rapidamente o player já evitava o ruído em alguns casos. Manter as pontes ativas não resolveu todos os casos. |
+| 0.9.38.29 | A abertura direta do VLC com `PULSE_SINK` ocorreu sem chiado no ensaio relatado. Foi criado o atalho opcional **VLC via BAM**, com seleção dinâmica, suporte nativo e Flatpak e registro de movimentos. |
+| 0.9.38.30 | A troca de saída passou a tentar mover as pontes do Monitor com ganho reduzido. Na primeira troca observada, Chat permaneceu na saída 130 em vez de 126 e ocorreu reconstrução de cinco pontes. As três trocas seguintes foram diretas. |
+| 0.9.38.31 | Duas leituras consecutivas confirmam o conjunto. Uma ponte desviada pode ser movida novamente sem refazer as demais. O usuário confirmou a correção e relatou uso posterior sem chiado, travamentos ou falhas ao mudar de saída. |
+| 0.9.39 | Interface com Cartões e Roteamento, paginação por espaço disponível, seletor de apps ampliado e painel de ganho e medição de entradas físicas. O motor da 0.9.38.31 foi mantido. |
+
+### Alcance das verificações
+
+- **Equipamento do usuário** — Bazzite GNOME, PipeWire e WirePlumber. A confirmação de estabilidade refere-se à 0.9.38.31 nesse ambiente. Os índices de saída acima são exemplos daquela sessão.
+- **Pacote 0.9.39** — foram avaliados 14.960 casos do cálculo de layout e simulados controles, troca de abas, reordenação, persistência, instalação, atualização, reversão e roteamento. O ambiente de desenvolvimento tinha GTK 3. A renderização real com GTK 4 e o uso diário da nova interface ainda aguardam confirmação.
+- **Antes da substituição** — o instalador verifica temas e monta um canal nas duas visualizações. Essa verificação não avalia a qualidade sonora nem todos os tamanhos de janela.
+
+### Trabalho em aberto
+
+Integrar os fontes do pacote ao repositório exige reconciliar o catálogo e o host LADSPA do checkout com o controlador validado. A aplicação de efeitos em tempo real permanece em aberto. O processamento offline registrado abaixo tem escopo próprio.
+
+## Origem e versões anteriores
+
 - **Até v0.9.32.1 — legado:** BAM Python/GTK acoplado a vários serviços Rust e BAM Dual; houve travamentos na inicialização e conflitos de IDs dos módulos. Código histórico preservado na branch `archive/legacy-rust-2026-11`, não no `main`.
 - **v0.9.33:** oito saídas independentes declaradas no PipeWire; base persistente validada.
 - **v0.9.34–v0.9.36:** testes isolados de pontes Monitor e volumes independentes; ouvir áudio sem chiado validado nas fases simples.

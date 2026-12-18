@@ -1,50 +1,69 @@
-# Arquitetura atual — BAM v0.9.38.10
+# Arquitetura do BAM
 
-## Camadas
+[Início](../README.md) · [Manual de funções](MANUAL-DE-FUNCOES.md)
 
-1. **Pool persistente v0.9.33:** `pipewire-pulse.conf.d` expõe oito `module-null-sink` nomeados `bam_*`, independentemente do GTK e da API. Sua função é manter destinos estáveis para aplicativos e softwares externos, não encaminhar diretamente áudio ao headset.
-2. **Controlador `backend/core.py`:** descobre sinks/sink-inputs do PipeWire dinamicamente, resolve a saída Monitor (automática/manual), gerencia conexões `module-loopback`, volumes, estado e canais; seu código não deve depender do nome de um programa nem do fabricante de um dispositivo.
-3. **API local `backend/server.py`:** socket UNIX por usuário em `$XDG_RUNTIME_DIR/bam-mixer-v0938/control.sock`; aceita requisições JSON terminadas por `\n` e responde com `{"ok": ..., "data": ...}` ou erro. Não expõe serviço de rede.
-4. **Interface `ui/`:** GTK4, comunicação por socket, leitores de medidor e captura, Drag & Drop e controles de Masters/entrada/saída.
-5. **Startup opcional `startup/`:** desktop entry do GNOME só após login, aguarda 10 s, inicia serviço uma vez e abre a UI somente com API pronta. A configuração do pool é separada deste autostart.
+Este guia descreve o pacote 0.9.39. A [versão do código no GitHub](../VERSION.txt) ainda é 0.9.38.26. Os caminhos `app/` pertencem ao ZIP. A comparação dos diretórios `app/backend/` das versões 0.9.38.31 e 0.9.39 encontrou somente a alteração da constante `VERSION`.
 
-## Fluxo de áudio
+## Caminho do áudio
 
-```text
-Aplicativo/stream externo -> bam_* (pool permanente)
-                                   |-- [loopback Monitor direto] -> saída física selecionada
-                                   +-- [loopback Stream direto]  -> bam_stream_master_v1 -> OBS (monitor)
+```mermaid
+flowchart LR
+    A[Aplicativos] --> B[Canal virtual]
+    B --> C[Ponte Monitor]
+    B --> D[Ponte Stream]
+    C --> E[Saída física]
+    D --> F[Stream Master]
+    F --> G[Captura no OBS]
 ```
 
-**Não usar** a antiga cascata com barramento Monitor intermediário. Sua substituição pelas pontes diretas foi validada pelo usuário após chiado nas trocas de canal.
+Cada canal tem um identificador de destino estável. Alterar o nome visível preserva o destino. O controlador verifica os nove destinos `bam_browser`, `bam_music`, `bam_system`, `bam_game`, `bam_chat` e `bam_aux_1` a `bam_aux_4`. Recupera os que faltam quando possível. O destino de exportação `bam_stream_master_v1` fica separado.
 
-## Requisitos de desenho
+As duas pontes de cada canal usam `module-loopback`. Cada ganho efetivo combina volume do canal e volume mestre da respectiva mistura. O envio Stream pode ser desligado separadamente. A captura do OBS usa `bam_stream_master_v1.monitor`. O Monitor é direto, sem barramento intermediário.
 
-- Cartões são nomes livres; `bam_browser` é um ID técnico de compatibilidade, não uma regra para navegadores.
-- Uma mesma aplicação pode ter fluxos em múltiplas saídas virtuais; configurações feitas em softwares externos devem ser respeitadas.
-- O Monitor pode seguir a saída padrão do sistema ou uma escolha manual selecionada dentre as saídas PipeWire atuais. Identificadores temporariamente ausentes não podem derrubar a API.
-- A ativação de pontes acompanha fluxos ativos; evitar pontes ociosas persistentes e varreduras apertadas.
-- Evitar alteração de `default-sink`, reinício de PipeWire e serviços antigos a partir da UI.
-- Nunca criar `Restart=always` ou timers de recuperação persistentes.
-- Mover canal deve ser robusto para mudanças rápidas e preservar o volume de cada canal de áudio.
+## Quando um aplicativo começa a tocar
 
-## Integração OBS
+1. O controlador identifica o fluxo e consulta o proprietário da associação. Mantém as pontes de canais habilitados com apps associados preparadas mesmo durante silêncio. As demais pontes ociosas podem ser liberadas após 45 segundos.
+2. Confere a propriedade dos módulos e o destino real do fluxo. Uma mudança manual externa é respeitada, com uma tentativa limitada de recuperação em caso de interceptação pelo EasyEffects.
+3. Se o fluxo precisa mudar, a transferência protegida reduz o ganho e restaura os níveis por canal de áudio. O atalho opcional do VLC solicita o destino via `PULSE_SINK` antes da reprodução quando as duas pontes estão disponíveis.
 
-No OBS, selecione o monitor de `bam_stream_master_v1` como fonte de áudio Stream. A captura depende do módulo ativo e da seleção na interface; o Microfone é um fluxo independente selecionável.
+Manter pontes prontas pode manter o dispositivo ativo e elevar o consumo em repouso. O intervalo de 45 segundos deixou de ser a explicação suficiente para o chiado após a experiência com a 0.9.38.28.
 
-## Estado persistente
+## Troca do Monitor desde 0.9.38.31
 
-O backend guarda perfis e preferências sob os diretórios de configuração do usuário e arquivos de runtime sob `$XDG_RUNTIME_DIR`. O autostart tem registros em `~/.local/state/bam-startup-v09389/startup.log`. Os módulos do pool são definidos no PipeWire, não criados pelo processo BAM.
+O modo automático acompanha a saída padrão elegível. O modo manual conserva a preferência em caso de desconexão temporária.
 
+- O controlador identifica cada ponte por módulo, argumentos e fluxo. Registra o destino original do módulo separadamente do destino ao vivo.
+- Reduz o volume das pontes Monitor, move os fluxos e exige duas leituras consecutivas com todo o conjunto no destino. Uma ponte ainda desviada pode receber uma nova tentativa individual.
+- Restaura o ganho de acordo com o canal e o mestre. Se a transferência falhar, tenta desfazer os movimentos parciais e recorre à recriação das pontes Monitor.
+- As pontes Stream e o volume físico global ficam fora dessa operação. Pode haver uma breve pausa de escuta.
 
-## Plugins (iniciado na v0.9.38.24)
+## Componentes e estado
+
+| Componente | Responsabilidade |
+| --- | --- |
+| `app/backend/core.py` | Pontes, volumes, recuperação, Monitor e Stream |
+| `app/backend/manager.py` | Perfis, inventário, associação única de cada aplicativo e até oito apps por canal |
+| `app/backend/server.py` | API JSON por socket UNIX do usuário, sem porta de rede |
+| `app/ui/bam_ui.py` e `layout.py` | Cartões e tabela com controles reutilizados, distribuição por espaço disponível e paginação |
+| `app/ui/bam_output_devices.py` | Seleção explícita de dispositivos e volume de captura |
+| `app/ui/bam_meters.py` e `bam_microphone_meter.py` | Leitura passiva de picos em memória |
+| `instalar.py` do ZIP | Verificações, troca da instalação e recuperação |
+
+A API usa `$XDG_RUNTIME_DIR/bam-mixer-v0938/control.sock` e o manifesto de propriedade fica em `owned.json` no mesmo diretório. Esses arquivos são temporários. Nunca reutilize IDs de módulos de outra sessão para remover pontes.
+
+Por padrão, `~/.config/bam-mixer-v0938/` contém `channels.json`, `audio.json` e `appearance.json`. A aba, a ordem, os vínculos e suas proporções ficam em `~/.config/bam-rust/ui-settings.json`. O nome histórico desse diretório não implica execução de um serviço Rust.
+
+## Plugins e processamento offline
+
+O checkout 0.9.38.26 contém o catálogo e o host LADSPA descritos a seguir. O ZIP 0.9.39 conserva pastas locais de plugins e presets na atualização, mas não inclui esses módulos de desenvolvimento nem uma cadeia de efeitos em tempo real.
+
 
 A arquitetura futura terá: catálogo de plugins Linux, configuração persistente de cadeias por canal, host DSP **separado da GTK** e adaptador de áudio com bypass e recuperação de falhas, evitando interferir na rota Monitor/Stream. A fundação atual está em `backend/plugins.py`, com API e CLI; executa somente leitura de diretórios e gravação de JSON, **sem carregar bibliotecas nativas nem módulos PipeWire**. Um único diretório de pesquisa escolhido pelo usuário, inclusive subpastas, sem varredura global. LV2/LADSPA são a primeira prioridade de execução; CLAP/VST3 Linux catalogados para integração posterior. Plugins Windows, Wine, Yabridge e Carla excluídos. Presets e cadeias são dados de configuração, não sinal de DSP ativo.
 
 
 ## v0.9.38.25 — host LADSPA offline separado
 
-O módulo `backend/ladspa_host.py` executa a ABI LADSPA (descriptor, instantiate, connect_port, run, cleanup) apenas dentro de subprocesso, com limites para CPU/memória, renderizando arquivos WAV curtos. A API e a UI não importam nem carregam bibliotecas de plugins. Entrada e saída não se sobrepõem; falhas não substituem arquivos do usuário. A configuração de cadeia permanece em bypass e nenhuma porta PipeWire é alterada. Teste com módulo LADSPA real compilado em CI demonstra mudança das amostras; este host ainda não é engine de áudio em tempo real nem sandbox de segurança. Suporte estéreo, LV2, parâmetros e host persistente faltam implementar.
+O módulo `backend/ladspa_host.py` executa a ABI LADSPA (descriptor, instantiate, connect_port, run, cleanup) apenas dentro de subprocesso, com limites para CPU/memória, renderizando arquivos WAV curtos. A API e a UI não importam nem carregam bibliotecas de plugins. Entrada e saída não se sobrepõem; falhas não substituem arquivos do usuário. A configuração de cadeia permanece em bypass e nenhuma porta PipeWire é alterada. Teste com módulo LADSPA real compilado em CI demonstra mudança das amostras; este host ainda não é engine de áudio em tempo real nem sandbox de segurança. O suporte estéreo e os parâmetros por índice chegaram na revisão seguinte.
 
 
 ## v0.9.38.26 — estéreo nativo ou dual-mono

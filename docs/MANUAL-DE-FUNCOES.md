@@ -1,8 +1,64 @@
-# Manual técnico de funções — BAM v0.9.38.10
+# Manual de funções do BAM
 
-> Documento **separado do README**. Cobre as funções da linha ativa, incluindo callbacks internos da UI.
+[Início](../README.md) · [Instalação](INSTALACAO.md) · [Diagnóstico](DIAGNOSTICO.md)
 
-## Convenções e contratos
+## Operação do pacote 0.9.39
+
+### Cartões e Roteamento
+
+Em **Cartões**, cada canal tem dois controles verticais. Em **Roteamento**, leia o nome e os ícones à esquerda e siga a linha até **Monitor** ou **Stream · OBS**. Ambos os modos usam os mesmos volumes, medidores, cores, associações e vínculos. Trocar de aba preserva o sinal. A última aba escolhida é salva.
+
+| Ação | Resultado |
+| --- | --- |
+| Clicar em **+** junto ao nome | Abre a busca de aplicativos daquele canal |
+| Clicar em **+** numa célula da tabela | Ativa a rota correspondente |
+| Clicar no fone | Zera a escuta local e permite recuperar o último volume positivo |
+| Desligar o envio Stream | Interrompe o envio ao OBS e conserva o valor do fader |
+| Acionar a corrente | Vincula os faders proporcionalmente, inclusive ao voltar de zero |
+| Arrastar um ícone | Transfere a associação para outro canal visível |
+| Arrastar uma área livre | Reordena o canal sem mudar o destino de áudio |
+
+**Exemplo de uso.** Para ouvir o navegador sem transmiti-lo, mantenha o Monitor ativo na linha do navegador e desligue o envio Stream. Na linha Música, desligue a corrente antes de ajustar Monitor para 70% e Stream para 40%. Os volumes mestres continuam sendo aplicados a cada mistura.
+
+### Organizar canais e aplicativos
+
+1. Use **+ Canal** se houver menos de nove canais. Um canal recém-criado começa inativo. Ative-o pelo menu do canal.
+2. Clique no **+** próximo ao nome e procure o aplicativo pelo nome ou identificador. A lista mostra também programas abertos ou salvos. Use **Associar** ou **Mover** conforme a origem.
+3. Cada canal aceita oito aplicativos. Para liberar uma vaga, remova uma associação pelo menu. O aplicativo continua instalado.
+4. O menu também permite renomear, mudar a cor, trocar ícones, editar a posição e escolher a saída virtual. Se ela já estiver ocupada, os cartões trocam de destino. Remova as associações antes de excluir o canal.
+
+A faixa horizontal de aplicativos foi substituída pelo seletor pesquisável. Quando o espaço diminui, as setas permitem percorrer páginas. Para reordenar entre páginas, use **Posição → Mover canal**. Para transferir um aplicativo distante, abra o seletor no canal de destino. A paginação não interrompe canais ocultos.
+
+### Aparência
+
+Use **Aparência** para escolher Estúdio, Clássico, Compacto, Palco, Violeta ou Claro. Personalize fundo, cartões, destaque e tamanho. Salve com um nome novo para preservar o perfil anterior. As cores individuais acompanham o canal entre abas. No menu do canal, **Usar cor do perfil** desfaz a personalização individual.
+
+### Monitor, OBS e microfones
+
+- **Monitor Mix** seleciona o dispositivo de escuta do BAM. A opção automática acompanha a saída padrão do sistema.
+- **Stream Mix** ajusta a mistura enviada ao OBS. Use o botão de cópia para obter `bam_stream_master_v1.monitor`. Evite capturar o mesmo aplicativo duas vezes.
+- **Mic principal** seleciona a entrada padrão do sistema. Aplicativos abertos podem manter a seleção anterior.
+- **Entradas** abre cartões para fontes físicas compatíveis identificadas por `alsa_input` ou `bluez_input`. Cada fader ajusta o ganho de captura de 0 a 100% para os programas que usam aquela fonte. O painel não muda o microfone padrão nem encaminha o som para os fones ou OBS. Feche e reabra o painel após conectar uma nova entrada.
+
+Os medidores adicionais leem o sinal em memória enquanto o painel está aberto. O medidor principal permanece separado. Os medidores dos canais estimam o nível após o fader a partir do pico capturado e do ganho aplicado.
+
+### Referência técnica das mudanças recentes
+
+| Função no pacote | Finalidade |
+| --- | --- |
+| `Controller._warm_slots` | Identifica canais associados que precisam de pontes prontas |
+| `Controller._quiet_start` e `_move_playback` | Protegem o início e a transferência do fluxo |
+| `Controller._transfer_monitor` e `_confirm_monitor` | Movem apenas o Monitor e confirmam o destino do conjunto |
+| `vlc_direct.ready_sink` | Verifica associação, serviço e pontes antes de solicitar o destino |
+| `MixerWindow.switch_view` e `ChannelStrip.set_view` | Reutilizam controles ao mudar de aba |
+| `layout.pages` e `MixerWindow.place_cards` | Calculam as páginas e posicionam os controles |
+| `capture_cards` e `set_capture_gain` | Enumeram fontes físicas e ajustam a entrada identificada pelo nome |
+
+## Referência do código anterior
+
+As seções seguintes preservam a referência técnica iniciada na 0.9.38.10 e ampliada até a 0.9.38.26. Os caminhos, scripts, callbacks e comandos dessas revisões podem diferir do ZIP 0.9.39. Para instalar o pacote, siga o [guia de instalação](INSTALACAO.md).
+
+### Convenções e contratos
 
 - **Monitor:** reprodução dos canais virtuais em saída física selecionada manualmente ou pelo default PipeWire.
 - **Stream:** sinal independente direcionado ao master `bam_stream_master_v1`, capturável no OBS.
@@ -11,7 +67,7 @@
 - **Segurança:** não usar `sudo` para interface/backend, não descarregar módulos não pertencentes ao BAM e não reativar serviços antigos.
 - As assinaturas abaixo foram extraídas da árvore sintática Python do snapshot; as descrições apontam o **papel** da função, não uma garantia de execução bem-sucedida em todo hardware.
 
-## Principais operações da API
+### Principais operações da API
 
 | `op` | Efeito |
 |---|---|
@@ -23,16 +79,16 @@
 | `group_join`, `group_leave` | Membros de associação/grupo |
 | `add`, `create_output`, `remove`, `reassign` | Gerenciar cartões/saídas/atribuições |
 
-## Fluxos principais
+### Fluxos principais
 
-### Início da sessão gráfica
+#### Início da sessão gráfica
 
 1. O GNOME carrega o XDG autostart depois do login.
 2. `startup.startup.graphical_session()` confirma sessão do usuário; espera-se 10 s no modo `--after-login`.
 3. `startup.startup.ensure_api()` consulta `api_ready()` e inicia serviço UMA vez se necessário.
 4. A UI é aberta somente após resposta válida, sem restaurar os serviços Rust antigos.
 
-### Roteamento e transferência
+#### Roteamento e transferência
 
 1. `backend.server.watch_audio()` recebe eventos `pactl subscribe`.
 2. `backend.server.reconcile()` solicita reconciliação de aplicativos ativos.
@@ -40,16 +96,16 @@
 4. `Controller.reconcile_bridges()` mantém as pontes diretas Monitor e Stream apenas quando necessárias.
 5. `Controller.reap_idle_bridges()` libera pontes ociosas, não as oito saídas de pool.
 
-### Mudança da saída física
+#### Mudança da saída física
 
 1. `eligible_outputs()` inventaria sinks reais dinamicamente.
 2. `resolve_monitor_output()` resolve preferência manual/automática e fallback não permanente.
 3. A seleção na UI ou `tools/saida-bam.py` solicita a mudança via API.
 4. O controlador atualiza/repara pontes Monitor sem precisar mudar o default do GNOME.
 
-## Referência de funções por módulo
+### Referência de funções por módulo
 
-### `backend/core.py` — Motor PipeWire e roteamento
+#### `backend/core.py` — Motor PipeWire e roteamento
 
 Inventário de saídas e fluxos, verificação de módulos de pontes, preferências persistidas, manutenção do pool, roteamento por fluxo e controle de volumes.
 
@@ -112,7 +168,7 @@ Inventário de saídas e fluxos, verificação de módulos de pontes, preferênc
 | `Controller.dispatch(self, req)` | Valida/roteia uma operação recebida para a função de controle apropriada. |
 | `Controller.shutdown(self)` | Encerra recursos controlados e evita deixar fluxos sem saída quando possível. |
 
-### `backend/manager.py` — Modelo de canais e configurações
+#### `backend/manager.py` — Modelo de canais e configurações
 
 Regras de cartões, associação de aplicativos e fluxos, nomes livres, persistência e reordenação.
 
@@ -149,7 +205,7 @@ Regras de cartões, associação de aplicativos e fluxos, nomes livres, persist�
 | `watch(interval)` | Observa alterações de aplicativos/áudio em intervalos controlados conforme a rotina de CLI. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `backend/server.py` — Servidor de API local
+#### `backend/server.py` — Servidor de API local
 
 Socket UNIX JSON, validação de requisições, assinante de eventos e reconciliação sem polling agressivo.
 
@@ -161,7 +217,7 @@ Socket UNIX JSON, validação de requisições, assinante de eventos e reconcili
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 | `main.stop(*_)` | Encerra monitoramento ou operação de áudio. |
 
-### `instalar.py` — Instalador consolidado da linha atual
+#### `instalar.py` — Instalador consolidado da linha atual
 
 Pré-checagem, instalação de backend/UI/serviço usuário, confirmação da API e rollback.
 
@@ -178,7 +234,7 @@ Pré-checagem, instalação de backend/UI/serviço usuário, confirmação da AP
 | `rollback()` | Desfaz os arquivos e unidades criados pelo instalador correspondente. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `pool/instalar-pool.py` — Instalação do pool permanente
+#### `pool/instalar-pool.py` — Instalação do pool permanente
 
 Criação e reversão da configuração de oito sinks pelo PipeWire, independente do mixer.
 
@@ -196,7 +252,7 @@ Criação e reversão da configuração de oito sinks pelo PipeWire, independent
 | `verify(target)` | Confere condições e propriedade de arquivo para aplicar instalação/reversão com segurança. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `startup/instalar.py` — Instalador de autostart
+#### `startup/instalar.py` — Instalador de autostart
 
 Criar/desfazer atalho XDG, preservar backup e garantir que serviço BAM não inicie no boot.
 
@@ -216,7 +272,7 @@ Criar/desfazer atalho XDG, preservar backup e garantir que serviço BAM não ini
 | `status()` | Retorna estado atual, útil para diagnóstico ou interface. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `startup/startup.py` — Inicialização pós-login
+#### `startup/startup.py` — Inicialização pós-login
 
 Aguardar dez segundos após a sessão GNOME, bloquear instâncias duplicadas e iniciar API uma vez.
 
@@ -232,7 +288,7 @@ Aguardar dez segundos após a sessão GNOME, bloquear instâncias duplicadas e i
 | `take_ui_lock()` | Obtém bloqueio de execução para impedir duas janelas do mixer após login. |
 | `main(argv)` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `tools/diagnosticar-obs.py` — Diagnóstico Stream/OBS
+#### `tools/diagnosticar-obs.py` — Diagnóstico Stream/OBS
 
 Inspecionar disponibilidade do master Stream e a fonte de captura para OBS.
 
@@ -242,7 +298,7 @@ Inspecionar disponibilidade do master Stream e a fonte de captura para OBS.
 | `check(sinks, sources, inputs, outputs)` | Verifica pré-condições sem realizar alterações persistentes. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `tools/diagnosticar-rota.py` — Diagnóstico da rota
+#### `tools/diagnosticar-rota.py` — Diagnóstico da rota
 
 Inspecionar fontes, sinks e pontes sem alterar PipeWire.
 
@@ -251,7 +307,7 @@ Inspecionar fontes, sinks e pontes sem alterar PipeWire.
 | `cmd(*args)` | Executa comando CLI e captura resultado para relatório somente leitura. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `tools/diagnosticar.py` — Tools/diagnosticar.py
+#### `tools/diagnosticar.py` — Tools/diagnosticar.py
 
 Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos indicados no código.
 
@@ -259,7 +315,7 @@ Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos 
 |---|---|
 | `call(*args)` | Consulta mecanismo de áudio ou API local em um utilitário de diagnóstico. |
 
-### `tools/medir-desempenho.py` — Medição de desempenho
+#### `tools/medir-desempenho.py` — Medição de desempenho
 
 Amostras de CPU/memória de processos do mixer e do sistema; coleta somente leitura.
 
@@ -269,7 +325,7 @@ Amostras de CPU/memória de processos do mixer e do sistema; coleta somente leit
 | `perf_socket()` | Consulta desempenho reportado pelo socket da API local quando disponível. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `tools/saida-bam.py` — CLI de saída física
+#### `tools/saida-bam.py` — CLI de saída física
 
 Listar destinos atuais, ativar modo automático/manual e consultar o estado salvo.
 
@@ -279,7 +335,7 @@ Listar destinos atuais, ativar modo automático/manual e consultar o estado salv
 | `api(op, **args)` | Envia operação para socket BAM com parâmetros validados, usada na CLI de saída. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `ui/app_events.py` — Eventos de aplicativos
+#### `ui/app_events.py` — Eventos de aplicativos
 
 Modelagem de eventos de descoberta e mudança de aplicativos/fluxos.
 
@@ -295,7 +351,7 @@ Modelagem de eventos de descoberta e mudança de aplicativos/fluxos.
 | `AppEventWatcher._read_pulse(self)` | Consulta ou organiza dados atuais, sem assumir identificadores fixos de dispositivos/aplicativos. |
 | `AppEventWatcher.close(self)` | Encerra assinaturas/eventos/captura e libera recursos associados ao objeto. |
 
-### `ui/app_picker_model.py` — Seletor de aplicativos
+#### `ui/app_picker_model.py` — Seletor de aplicativos
 
 Lista, filtro e estado de aplicativos detectados para associação.
 
@@ -304,7 +360,7 @@ Lista, filtro e estado de aplicativos detectados para associação.
 | `normalized_query(text)` | Normaliza consulta digitada para filtrar opções do seletor de aplicativos. |
 | `candidate_rows(discovered, channels, destination, query)` | Return display-ready (app, label, activity, former_channel) entries. |
 
-### `ui/bam_source_discovery.py` — Descoberta de fontes PipeWire
+#### `ui/bam_source_discovery.py` — Descoberta de fontes PipeWire
 
 Funções de leitura **somente pactl/PipeWire**, sem execução do antigo `bamctl` ou daemons históricos. São consumidas por `ui/bam_meters.py`.
 
@@ -313,7 +369,7 @@ Funções de leitura **somente pactl/PipeWire**, sem execução do antigo `bamct
 | `run_readonly(args, timeout)` | Consulta comandos de inventário com timeout, sem alterar rotas ou volumes. |
 | `sources_for_outputs(names, sinks, sources)` | Confere o vínculo exato entre sink e monitor de áudio, recusando fontes de outro dispositivo. |
 
-### `ui/bam_meters.py` — Medidores Monitor/Stream
+#### `ui/bam_meters.py` — Medidores Monitor/Stream
 
 Leitura de sinais e atualização da interface, incluindo `bam_stream_master_v1.monitor`.
 
@@ -347,7 +403,7 @@ Leitura de sinais e atualização da interface, incluindo `bam_stream_master_v1.
 | `MeterService.capture_diagnostics(self)` | Report recorder freshness only; never include raw captured audio. |
 | `MeterService.close(self)` | Encerra assinaturas/eventos/captura e libera recursos associados ao objeto. |
 
-### `ui/bam_microphone_meter.py` — Medidor de microfone
+#### `ui/bam_microphone_meter.py` — Medidor de microfone
 
 Captura de níveis do microfone selecionado independentemente dos cartões.
 
@@ -360,7 +416,7 @@ Captura de níveis do microfone selecionado independentemente dos cartões.
 | `MicrophoneMeter._loop(self)` | Executa ciclo de leitura/atualização contínua com possibilidade de encerramento. |
 | `MicrophoneMeter.close(self)` | Encerra assinaturas/eventos/captura e libera recursos associados ao objeto. |
 
-### `ui/bam_output_devices.py` — Dispositivos e seleção física
+#### `ui/bam_output_devices.py` — Dispositivos e seleção física
 
 Listagem dinâmica de saídas e microfones. O Monitor é selecionado pela API atual via `ui/bam_transport.py`, não por serviço antigo.
 
@@ -382,7 +438,7 @@ Listagem dinâmica de saídas e microfones. O Monitor é selecionado pela API at
 | `read_microphone_volume(name)` | Read the explicitly selected physical source; no signal capture here. |
 | `set_microphone_volume(name, percent)` | Change input capture gain on the *current default microphone* only. |
 
-### `ui/bam_transport.py` — Transporte cliente–API
+#### `ui/bam_transport.py` — Transporte cliente–API
 
 Mensagens pelo socket UNIX, serialização, timeout e tratamento de resposta.
 
@@ -393,7 +449,7 @@ Mensagens pelo socket UNIX, serialização, timeout e tratamento de resposta.
 | `snapshot()` | Produz instantâneo de estado para UI, CLI ou diagnóstico, sem alterar a topologia. |
 | `discover()` | Executa a descoberta dinâmica de aplicativos e saídas, gerando dados para o seletor. |
 
-### `ui/bam_ui.py` — Interface principal GTK4
+#### `ui/bam_ui.py` — Interface principal GTK4
 
 Layout responsivo, criação e manutenção de cartões, arraste, seleção de destino, controles e feedback.
 
@@ -538,7 +594,7 @@ Layout responsivo, criação e manutenção de cartões, arraste, seleção de d
 | `start_gui.App.do_activate(self)` | Ativa a janela do aplicativo GTK e evita duplicação indevida. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `ui/diagnosticar_estabilidade.py` — Ui/diagnosticar estabilidade.py
+#### `ui/diagnosticar_estabilidade.py` — Ui/diagnosticar estabilidade.py
 
 Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos indicados no código.
 
@@ -552,7 +608,7 @@ Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos 
 | `audio_graph_snapshot()` | Fotografa quantidade e tipos de objetos do grafo de áudio. |
 | `main(argv)` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `ui/diagnosticar_medidores.py` — Ui/diagnosticar medidores.py
+#### `ui/diagnosticar_medidores.py` — Ui/diagnosticar medidores.py
 
 Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos indicados no código.
 
@@ -561,7 +617,7 @@ Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos 
 | `scan(samples, interval, out)` | Atualiza catálogo de fluxos de reprodução ativos usando JSON do pactl. |
 | `main()` | Interpreta argumentos de linha de comando e executa a ação solicitada. |
 
-### `ui/diagnosticar_transferencia.py` — Ui/diagnosticar transferencia.py
+#### `ui/diagnosticar_transferencia.py` — Ui/diagnosticar transferencia.py
 
 Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos indicados no código.
 
@@ -570,7 +626,7 @@ Funções auxiliares desta unidade do projeto; usar em conjunto com os módulos 
 | `pulse_list(what)` | Consulta listagem atual de objetos do servidor PulseAudio compatível. |
 | `audit(member)` | Produz relatório somente de leitura para associação/transferência de aplicativo. |
 
-### `ui/drag_model.py` — Modelo de Drag & Drop
+#### `ui/drag_model.py` — Modelo de Drag & Drop
 
 Conciliação de destinos e ordenação ao arrastar cartões e mover aplicativos.
 
@@ -586,7 +642,7 @@ Conciliação de destinos e ordenação ao arrastar cartões e mover aplicativos
 | `LiveCardDrag.commit(self)` | Confirma ordem selecionada após o usuário concluir o arraste. |
 | `LiveCardDrag.end(self)` | Encerra operação de arraste e limpa estado transitório. |
 
-### `ui/interaction_state.py` — Estado de interação
+#### `ui/interaction_state.py` — Estado de interação
 
 Proteção contra resultados de operações antigas e atualização visual concorrente.
 
@@ -599,7 +655,7 @@ Proteção contra resultados de operações antigas e atualização visual conco
 | `FaderConvergence.reconcile(self, saved, in_flight, queued)` | Processa eventos de mudança de fluxos e descarregamento de pontes. |
 | `project_associations(channels, moving)` | Copy channel profiles and apply visual-only, pending user transfers. |
 
-### `ui/ui_preferences.py` — Preferências da interface
+#### `ui/ui_preferences.py` — Preferências da interface
 
 Persistência e leitura de opções visuais não dependentes do áudio.
 
@@ -610,7 +666,7 @@ Persistência e leitura de opções visuais não dependentes do áudio.
 | `load_preferences(path)` | Carrega preferências visuais persistidas do usuário. |
 | `save_preferences(data, path)` | Persiste o estado de forma controlada, evitando alteração parcial de arquivos. |
 
-### `ui/viewmodel.py` — Estado de apresentação
+#### `ui/viewmodel.py` — Estado de apresentação
 
 Transformação do estado do backend em dados exibidos pela interface.
 
@@ -626,7 +682,7 @@ Transformação do estado do backend em dados exibidos pela interface.
 | `link_anchor.positive(n)` | Assegura denominador/âncora positiva no cálculo de vínculo proporcional. |
 | `linked_value(anchor, moved_field, moved_value)` | Secondary gain from fixed positive ratio, including 0 -> positive. |
 
-## Notas para manutenção
+### Notas para manutenção
 
 - Os campos, erros e limites de tempo exatos estão definidos no código. Uma função auxiliar pode lançar `AudioError`, `RuntimeError`, `OSError`, `ValueError` ou retornar valor de erro dependendo do módulo.
 - Priorizar testes para fluxos reais de diferentes executáveis; não utilizar nomes fixos de browsers, microfones ou headsets.
@@ -636,12 +692,12 @@ Transformação do estado do backend em dados exibidos pela interface.
 - **Inventário:** 400 funções e callbacks Python indexados neste snapshot.
 
 
-## Canal dedicado Chat (v0.9.38.23)
+### Canal dedicado Chat (v0.9.38.23)
 
 Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes independentes e nome livre no cartão. Não altera o canal Browser/Game nem move automaticamente aplicativos. Depois de instalar a declaração do sink e entrar novamente na sessão, associe o Discord ou aplicativo de chat desejado pelo seletor ou Drag & Drop. Se o sink Chat ainda estiver pendente de carregamento, o cartão é indicado como aguardando sink e não aceita roteamento, evitando silêncio. O limite de aplicativos associados por canal permanece oito; o número de canais passou para nove.
 
 
-## API de catálogo de plugins (v0.9.38.24)
+### API de catálogo de plugins (v0.9.38.24)
 
 - `plugins.set_folder(folder)`: registra caminho absoluto de pesquisa escolhido, persistido em plugins.json
 - `plugins.scan()`: cataloga itens LV2/LADSPA/CLAP/VST3 Linux na pasta e subpastas, sem executar plugins e sem seguir links simbólicos
@@ -655,7 +711,7 @@ Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes 
 **Limitação atual explícita:** o gerenciamento está pronto, mas ainda não há host LV2/LADSPA, execução de efeitos, parâmetros editáveis nem renderização da interface de plugins. Não confundir arquivo catalogado com plugin de áudio funcionando.
 
 
-## LADSPA mono offline (v0.9.38.25)
+### LADSPA mono offline (v0.9.38.25)
 
 - `ladspa_host.render(plugin_id, infile, outfile, gain, timeout)`: valida plugin LADSPA selecionado, lê WAV PCM mono/16 bits, executa subprocesso isolado e escreve outro WAV com proteção contra sobrescrita; nunca altera a rota PipeWire
 - `ladspa_host._worker(library, rate, frames_count, gain)`: recebe PCM float32 via stdin, aplica limites de CPU/memória e chama o host LADSPA no filho
@@ -664,7 +720,7 @@ Chat é o nono canal com sink `bam_chat`, Monitor e Stream individuais, volumes 
 **Restrições:** arquivo até 10 s, WAV mono PCM16, 8–192 kHz; somente biblioteca LADSPA Linux confiável catalogada na pasta escolhida. Execução separada isola travamento do plugin do controlador BAM, mas **não protege contra ações maliciosas de uma biblioteca de terceiros**. Nenhum efeito modifica áudio ao vivo; bypass continua obrigatório.
 
 
-## LADSPA estéreo e índices de portas (v0.9.38.26)
+### LADSPA estéreo e índices de portas (v0.9.38.26)
 
 - `ladspa_host.render(plugin_id, infile, outfile, gain=1.0, timeout=8.0, controls=None)`: processa WAV PCM16 mono/estéreo em subprocesso, com `controls` sendo mapa de porta numérica para valor, e retorna channels/sample_rate
 - `ladspa_host._run_native(library, channels, sample_rate, gain, controls)`: opera LADSPA mono em uma ou duas instâncias; plugins estéreo usam uma instância compartilhada para dois canais
