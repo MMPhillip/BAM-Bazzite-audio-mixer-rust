@@ -1,7 +1,7 @@
 """BAM 0.9.38 — independent PipeWire pool controller.
 
-Owns ONLY v0938 bus sinks and bridge loopbacks. Never creates/unloads
-bam_browser..bam_chat; those belong to pipewire-pulse.conf.d from v0.9.33.
+Owns v0938 bus sinks and bridge loopbacks. Persistent pool sinks normally
+come from pipewire-pulse.conf.d; recover absent endpoints only, never unload them.
 No G435 hardcoding, no default-sink writes, no automatic restart loop.
 """
 from __future__ import annotations
@@ -9,8 +9,9 @@ import json, os, re, shlex, subprocess, threading, tempfile, time
 from pathlib import Path
 import manager
 import plugins
+from contextlib import contextmanager
 
-VERSION = '0.9.38.26'
+VERSION = '0.9.39'
 SLOTS = manager.POOL_SLOTS
 POOL = {slot:'bam_'+slot for slot in SLOTS}
 MIX_MON = 'bam_monitor_mix_v0938'
@@ -111,14 +112,37 @@ def resolve_monitor_output(preference, available=None, system_default=None):
 def physical():
     return eligible_outputs()
 
-def ensure_pool():
-    present=sink_names()
-    # Existing Bazzite installations retain their original eight sinks.
-    # Chat is provisioned separately for a subsequent PipeWire session.
-    required=set(POOL.values())-{'bam_chat'}
-    missing=required-set(present)
-    if missing:raise AudioError('Pool PipeWire 8/8 básico incompleto: '+', '.join(sorted(missing)))
-    return present
+def ensure_pool(present=None):
+    """Validate all nine sinks; recover only genuinely absent endpoints.
+
+    Never unload a pool sink, never duplicate one whose module already exists.
+    The permanent PipeWire configuration remains the normal boot provider.
+    """
+    present = sink_names() if present is None else present
+    required = set(POOL.values())
+    if required <= set(present):
+        return present
+    # Give existing cold-login modules time to publish their sink.
+    time.sleep(.15)
+    present = sink_names()
+    for name in sorted(required - set(present)):
+        declared = any(mod['name'] == 'module-null-sink' and
+                       (parse_args(mod['args']) or {}).get('sink_name') == name
+                       for mod in module_table().values())
+        if not declared and name not in sink_names():
+            pactl('load-module', 'module-null-sink', 'sink_name='+name,
+                  'sink_properties=device.description='+name.upper())
+            print('BAM: endpoint ausente recuperado: '+name, flush=True)
+    deadline = time.monotonic()+1.0
+    while True:
+        present = sink_names()
+        missing = required - set(present)
+        if not missing:
+            return present
+        if time.monotonic() >= deadline:
+            raise AudioError('Pool PipeWire incompleto ('+str(len(required)-len(missing))+
+                             '/'+str(len(required))+'): '+', '.join(sorted(missing)))
+        time.sleep(.08)
 
 def unit_state(unit):
     p=subprocess.run(['systemctl','--user','is-active',unit],capture_output=True,text=True,timeout=3)
@@ -155,13 +179,19 @@ def expected(kind, name, sink=None):
               'sink_properties':'device.description='+('BAM_Stream_Master' if name==MASTER_STR else name.upper())})
     if kind=='loop':
         return ('module-loopback',{'source':name+'.monitor','sink':sink,
-                'latency_msec':LATENCY,'source_dont_move':'true','sink_dont_move':'true'})
+                'latency_msec':LATENCY,'source_dont_move':'true','sink_dont_move':'true' if sink==MASTER_STR else 'false'})
     raise ValueError('kind inválido')
+
+def retarget(spec, destination):
+    # Pulse keeps original module arguments after moving the live sink input.
+    # Remember both so identity checks never accept arbitrary source/sink pairs.
+    initial=spec[2] if len(spec)==3 else spec[1]
+    return (spec[0],dict(spec[1],sink=destination),initial)
 
 def matches(mod, spec):
     if mod is None:return False
     obj=parse_args(mod['args'])
-    return mod['name']==spec[0] and obj is not None and all(obj.get(k)==v for k,v in spec[1].items())
+    return mod['name']==spec[0] and obj is not None and all(obj.get(k)==v for k,v in spec[-1].items())
 
 def state_path():return STATE/'owned.json'
 
@@ -372,9 +402,13 @@ class Controller:
         self.bridge_inputs={}  # bridge key -> current sink-input ID; skip own volume events
         self.last_known_stream_sinks={}  # index -> sink index last seen by BAM
         self.manual_stream_overrides=set()  # user/third-party controlled streams
+        self.bridge_retry_after={}
+        self.pending_rechecks={}
+        self.ee_retried=set()  # at most one reclaim per live stream/explicit assignment
 
     def _save_owned(self):
-        atomic(state_path(),{'owner':OWNER,'target':self.target,'modules':self.owned})
+        origins={k:self.specs[k][-1]['sink'] for k in self.owned if k.startswith('mon:')}
+        atomic(state_path(),{'owner':OWNER,'target':self.target,'modules':self.owned,'origins':origins})
 
     def _refresh_sinks(self):
         ensure_pool()
@@ -399,6 +433,9 @@ class Controller:
         modules=module_table()
         if manifest:
             previous=manifest.get('modules') or {}
+            for key,origin in manifest.get('origins',{}).items():
+                if key in self.specs and key.startswith('mon:') and previous.get(key) in modules and isinstance(origin,str):
+                    self.specs[key]=retarget(expected('loop',POOL[key[4:]],origin),chosen)
             previous_target=manifest.get('target')
             if previous_target!=chosen and any(mid in modules for mid in previous.values()):
                 raise AudioError('Monitor registrado mudou com pontes ainda presentes; desligue o controlador antes de trocar')
@@ -458,7 +495,7 @@ class Controller:
 
     def _load_owned(self, key):
         """Create exactly one verified, manifest-owned module; undo if verification fails."""
-        spec=self.specs[key]
+        spec=self.specs[key]=self.specs[key][:2]
         mid=int(pactl('load-module',spec[0],*(k+'='+v for k,v in spec[1].items())))
         try:
             if not matches(module_table().get(mid),spec):
@@ -509,6 +546,72 @@ class Controller:
                 except AudioError:pass
             raise
 
+    def _restore_playback(self, slot, profiles, streams, sinks, forced=False):
+        """Verify cached routes before reuse, including playback restored by WirePlumber."""
+        keys = ('mon:'+slot, 'str:'+slot)
+        stale = []
+        for key in keys:
+            mid = self.owned.get(key)
+            if mid is None:
+                continue
+            dest = self.specs[key][1]['sink']
+            entries = [row for row in streams if str(row.get('owner_module')) == str(mid)]
+            if (len(entries) == 1 and dest in sinks and
+                    entries[0].get('sink') == sinks[dest] and
+                    entries[0].get('index') == self.bridge_inputs.get(key) and
+                    key in self.bridge_inputs):
+                continue
+            stale.append(key)
+        if not stale and all(key in self.owned for key in keys):
+            self.bridge_retry_after.pop(slot, None)
+            return
+        if not forced and self.bridge_retry_after.get(slot, 0) > time.monotonic():
+            raise AudioError('Recuperação temporariamente em espera: '+slot)
+        try:
+            for key in stale:
+                mid = self.owned[key]
+                spec = self.specs[key]
+                mod = module_table().get(mid)
+                if mod is not None and not matches(mod, spec):
+                    raise AudioError('ID reutilizado, reparo recusado: '+key)
+                if mod is not None:
+                    try:
+                        row = verified_bridge_stream(mid, spec, key, timeout=.16)
+                    except AudioError:
+                        # Recheck exact ownership at unload. Only replace this leg.
+                        self._unload_owned(key)
+                    else:
+                        self.bridge_inputs[key] = row['index']
+                else:
+                    self.owned.pop(key)
+                    self.bridge_inputs.pop(key, None)
+                    self._save_owned()
+            if not any(key in self.owned for key in keys):
+                self._ensure_pair(slot, profiles)
+            else:
+                added = []
+                try:
+                    for key in keys:
+                        if key not in self.owned:
+                            self._load_owned(key)
+                            added.append(key)
+                    self._set_slot_gains(slot, profiles)
+                except Exception:
+                    for key in added:
+                        self._unload_owned(key)
+                    raise
+            self.bridge_retry_after.pop(slot, None)
+        except AudioError:
+            # Prevent events generated by failed loads from feeding a tight loop.
+            self.bridge_retry_after[slot] = time.monotonic()+2
+            raise
+
+    @staticmethod
+    def _warm_slots(profiles):
+        """Keep configured Monitor and Stream paths ready before first playback."""
+        return {pr['slot'] for key,pr in profiles.items()
+                if pr.get('enabled',True) and manager.channel_apps(key,pr)}
+
     def _live_slots(self, streams, sinks, profiles):
         """Any live external playback in an enabled BAM channel.
 
@@ -522,7 +625,7 @@ class Controller:
                 if item.get('sink') in reverse and type(item.get('index')) is int
                 and item.get('index') not in self.bridge_inputs.values()}
 
-    def reconcile_bridges(self, now=None, streams=None, sinks=None):
+    def reconcile_bridges(self, now=None, streams=None, sinks=None, blocked=()):
         """Event-driven bridge provisioning, with a small idle grace period.
 
         No recurring list calls when channels are idle. A failed creation is
@@ -534,12 +637,14 @@ class Controller:
             if sinks is None:sinks=sink_names()
             if streams is None:streams=json_list('sink-inputs')
             live=self._live_slots(streams,sinks,profiles)
+            warm=self._warm_slots(profiles)
             self.last_active_slots=live
             for slot in SLOTS:
-                if slot == 'chat' and POOL[slot] not in sinks:
+                if slot in blocked:
+                    self.idle_since.pop(slot,None)
                     continue
                 present=('mon:'+slot in self.owned or 'str:'+slot in self.owned)
-                if slot in live:
+                if slot in live or (slot in warm and present):
                     self.idle_since.pop(slot,None)
                     if not present:
                         self._ensure_pair(slot, profiles)
@@ -560,6 +665,13 @@ class Controller:
     def own_bridge_input(self,index):
         with self.mutex:
             return type(index) is int and index in self.bridge_inputs.values()
+
+    def wake_pending_routes(self):
+        with self.mutex:
+            for slot, deadline in self.pending_rechecks.items():
+                if deadline is not None and time.monotonic() >= deadline:
+                    self.pending_rechecks[slot] = None
+                    self.route_wake.set()
 
     def reap_idle_bridges(self):
         """Called by event thread only when an idle grace deadline is pending."""
@@ -658,6 +770,111 @@ class Controller:
             # Also create bridges for externally routed streams already in BAM.
             return self.reconcile_bridges()
 
+    @staticmethod
+    def _fade_monitor(levels, rising):
+        # Never manipulate application streams, physical master or OBS legs.
+        for step in ((35,65,85,100) if rising else (85,65,35,0)):
+            for idx,vol in levels.items():
+                pactl('set-sink-input-volume',str(idx),str(round(vol*step/100))+'%')
+            if step not in (0,100):
+                time.sleep(.007)
+
+    def _confirm_monitor(self, current, ids, proposed, name):
+        # A successful move request can be followed by a policy reassignment.
+        # Check all Monitor legs together, including those that arrived first.
+        retried=set()
+        stable=0
+        for attempt in range(10):
+            table=module_table()
+            target=sink_names().get(name)
+            if type(target) is not int:
+                raise AudioError('Saída desconectada durante a troca')
+            inputs=module_owner_streams()
+            pending={}
+            for key,mid in current.items():
+                if not matches(table.get(mid),proposed[key]):
+                    raise AudioError('Identidade alterada durante a troca: '+key)
+                rows=inputs.get(mid,[])
+                if not rows:
+                    pending[key]=None
+                    continue
+                if len(rows)!=1 or rows[0].get('index')!=ids[key]:
+                    raise AudioError('Fluxo mudou durante a troca: '+key)
+                observed=rows[0].get('sink')
+                if observed!=target:
+                    pending[key]=observed
+            stable=0 if pending else stable+1
+            if stable>=2:
+                return
+            if attempt>=2 and attempt<8:
+                for key,observed in pending.items():
+                    if key in retried or type(observed) is not int:
+                        continue
+                    retried.add(key)
+                    print('BAM Monitor: nova tentativa',key,observed,'->',target,flush=True)
+                    pactl('move-sink-input',str(ids[key]),name)
+            time.sleep(.035)
+        raise AudioError('Saída Monitor instável: '+str(pending))
+
+    def _transfer_monitor(self,current,name,profiles,conf):
+        """Move only verified Monitor legs. Return None for hardware recovery."""
+        if not current or self.target not in physical():
+            return None
+        table=module_table()
+        sinks=sink_names()
+        inputs=module_owner_streams()
+        levels={}
+        ids={}
+        proposed={}
+        for key,mid in current.items():
+            spec=self.specs[key]
+            if not matches(table.get(mid),spec):
+                raise AudioError('Identidade da ponte alterada: '+key)
+            rows=inputs.get(mid,[])
+            if (len(rows)!=1 or rows[0].get('sink')!=sinks.get(self.target)
+                    or type(rows[0].get('index')) is not int
+                    or spec[1].get('sink_dont_move')!='false'):
+                return None
+            idx=rows[0]['index']
+            slot=key.split(':',1)[1]
+            pr=next(p for p in profiles.values() if p['slot']==slot)
+            ids[key]=idx
+            levels[idx]=round(pr['monitor_volume']*conf['masters']['monitor']/100) if pr.get('enabled',True) else 0
+            proposed[key]=retarget(spec,name)
+        if len(levels)!=len(current):
+            raise AudioError('Fluxos de monitor duplicados')
+        attempted=[]
+        try:
+            self._fade_monitor(levels,False)
+            time.sleep(.012)
+            for key,idx in ids.items():
+                attempted.append(key)
+                pactl('move-sink-input',str(idx),name)
+            time.sleep(int(LATENCY)/1000+.012)
+            self._confirm_monitor(current,ids,proposed,name)
+            self._fade_monitor(levels,True)
+        except Exception as exc:
+            # Undo partial moves before trying the legacy hardware recovery.
+            print('BAM Monitor: transferência recusada, recuperando:',exc,flush=True)
+            for key in reversed(attempted):
+                try:
+                    rows=module_owner_streams().get(current[key],[])
+                    if (len(rows)==1 and rows[0]['index']==ids[key]
+                            and rows[0]['sink']!=sinks[self.target]
+                            and matches(module_table().get(current[key]),self.specs[key])):
+                        pactl('move-sink-input',str(ids[key]),self.target)
+                except (AudioError,ValueError,KeyError):
+                    pass
+            for key,mid in current.items():
+                try:
+                    row=verified_bridge_stream(mid,self.specs[key],key,timeout=.12)
+                    pactl('set-sink-input-volume',str(row['index']),str(levels[ids[key]])+'%')
+                except (AudioError,ValueError):
+                    pass
+            return None
+        self.bridge_inputs.update(ids)
+        return proposed
+
     def set_monitor_output(self,name, persist=True):
         """Swap direct Monitor bridges, then commit selected output atomically.
 
@@ -686,6 +903,18 @@ class Controller:
             original={key:self.specs[key] for key in current}
             profiles=current_config()['channels']
             conf=config()
+            transferred=self._transfer_monitor(current,name,profiles,conf)
+            if transferred is not None:
+                self.specs.update(module_specs(name))
+                self.specs.update(transferred)
+                self.target=name
+                self._save_owned()
+                if persist:
+                    conf['monitor_output']='auto' if automatic else name
+                    atomic(CONF,conf)
+                print('BAM Monitor: transferência direta confirmada',len(current),flush=True)
+                return {'name':name,'mode':'auto' if automatic else 'manual','applied':True}
+            print('BAM Monitor: criação de pontes',len(current),flush=True)
             try:
                 # Verify replacement connections and their gains BEFORE removing
                 # old modules. Never touch the physical default device.
@@ -774,87 +1003,110 @@ class Controller:
     @staticmethod
     def _ramp_volume(idx, values, factor):
         """Scale every channel equally; keep stereo balance and exact final gain."""
-        scaled=[f'0x{round(value*factor):x}' for value in values]
+        scaled=[str(round(value*factor)) for value in values]
         pactl('set-sink-input-volume',str(idx),*scaled)
 
+    @contextmanager
+    def _quiet_start(self, slot, streams, sinks):
+        """Protect playback already restored to a cold bus during loopback startup."""
+        if any(role+':'+slot in self.owned for role in ('mon','str')):
+            yield
+            return
+        guarded=[]
+        try:
+            for row in streams:
+                idx=row.get('index')
+                if (type(idx) is not int or row.get('sink')!=sinks[POOL[slot]]
+                        or row.get('mute') or not app_key(row)
+                        or idx in self.bridge_inputs.values()):
+                    continue
+                values=self._channel_volumes(row)
+                if values and any(values):
+                    self._ramp_volume(idx,values,0)
+                    guarded.append((idx,values,app_key(row)))
+            yield
+            if guarded:
+                time.sleep(int(LATENCY)/1000+.005)
+        finally:
+            if guarded:
+                try:
+                    live={item.get('index'):item for item in json_list('sink-inputs')}
+                except (AudioError, ValueError, OSError):
+                    live=None
+                for idx,values,key in guarded:
+                    if live is not None:
+                        item=live.get(idx)
+                        if not item or app_key(item)!=key:
+                            continue
+                        current=self._channel_volumes(item)
+                        if current and any(current):
+                            continue
+                    try:
+                        try:
+                            for factor in (.35,.65,.85):
+                                self._ramp_volume(idx,values,factor)
+                                time.sleep(.006)
+                        finally:
+                            self._ramp_volume(idx,values,1.0)
+                    except AudioError as exc:
+                        print('BAM: falha ao restaurar volume de',key,exc,flush=True)
+
     def _move_playback(self, stream, destination):
-        """Make the graph switch at silence, with a bounded input-volume ramp.
-
-        A hard mute/unmute around move-sink-input creates a discontinuity at
-        arbitrary PCM sample boundaries, often heard as click/chiado. A short
-        volume ramp avoids such edges. Never change a stream's saved gain:
-        restore the original per-channel raw values even on move failure.
-
-        Pulse-compatible streams lacking per-channel volume metadata use a
-        conservative temporary-mute fallback, preserving the original mute.
-        These operations are serialized by the controller mutex. No hardcoded
-        device, player or browser identity is involved.
-        """
+        """Switch at silence and restore the exact per-channel volume."""
         idx=stream['index']
-        was_muted=bool(stream.get('mute',False))
-        guarded=not was_muted and os.environ.get('BAM_MOVE_GUARD','1')!='0'
-        if not guarded:
+        if stream.get('mute') or os.environ.get('BAM_MOVE_GUARD','1')=='0':
             pactl('move-sink-input',str(idx),destination)
             return
         original=self._channel_volumes(stream)
         if original is None:
-            # The user/device may not expose channel-level raw volume. Refuse
-            # to guess a restoration volume, so preserve the old mute guard.
             pactl('set-sink-input-mute',str(idx),'1')
             try:
                 pactl('move-sink-input',str(idx),destination)
                 time.sleep(.055)
             finally:
-                try:pactl('set-sink-input-mute',str(idx),'0')
-                except AudioError:pass
+                pactl('set-sink-input-mute',str(idx),'0')
             return
-        # Already silent (e.g. volume=0) needs no ramp, but still must move.
         if not any(original):
             pactl('move-sink-input',str(idx),destination)
             return
-        # Four short gain steps per side. No pause long enough to break DnD.
-        # Application input volume is restored byte-for-byte via raw Pulse
-        # volume values. Do not modify the bridge volumes or pool endpoints.
         try:
-            for factor in (.60,.20,0.0):
+            for factor in (.85,.65,.35,0.0):
                 self._ramp_volume(idx,original,factor)
-                if factor:time.sleep(.012)
+                time.sleep(.006)
             pactl('move-sink-input',str(idx),destination)
-            # Loopbacks have a ~40ms requested buffering latency; a brief
-            # settling interval avoids an immediate discontinuity on resume.
-            time.sleep(.045)
-            for factor in (.20,.60):
+            time.sleep(int(LATENCY)/1000+.005)
+            for factor in (.35,.65,.85):
                 self._ramp_volume(idx,original,factor)
-                time.sleep(.012)
+                time.sleep(.006)
         finally:
-            # On error or a partially completed ramp, preserve user volume.
-            # The stream may disappear during a move; in that case ignore only
-            # the restoration failure, not the original move error.
-            try:self._ramp_volume(idx,original,1.0)
-            except AudioError:pass
+            self._ramp_volume(idx,original,1.0)
 
     def route_apps(self, force_members=()):
         """Default app routes apply to new streams, not manually moved streams.
 
         - Any user-set bam_* destination is authoritative per playback stream.
-        - Explicit BAM DnD can move an app, but a later external move wins.
+        - Explicit BAM DnD can move an app; external moves generally win.
+        - One bounded retry for an EasyEffects takeover; never fight indefinitely.
         - Independently routed meeting/browser audio is never collapsed again.
         """
         with self.mutex:
             # Never move new streams to unmonitored BAM sinks while physical
             # outputs are still appearing after login or disconnected.
-            if self.target not in physical():
+            sinks=ensure_pool()
+            if self.target not in sinks or self.target.startswith(('bam_', 'bam-')):
+                if force_members:
+                    raise AudioError('Saída Monitor não disponível')
                 return {'deferred':True,'reason':'Saída Monitor não disponível'}
             forced=set(force_members)
             config_data=current_config()
             owners=manager.member_owners(config_data)
             profiles=config_data['channels']
-            sinks=sink_names()
             pool_indices={sinks.get(name) for name in POOL.values()}
             streams=json_list('sink-inputs')
             active_ids={s.get('index') for s in streams if type(s.get('index')) is int}
             self.last_known_stream_sinks={k:v for k,v in self.last_known_stream_sinks.items() if k in active_ids}
             self.manual_stream_overrides.intersection_update(active_ids)
+            self.ee_retried.intersection_update(active_ids)
             planned=[]
             for stream in streams:
                 key=app_key(stream)
@@ -863,30 +1115,71 @@ class Controller:
                 current=stream.get('sink')
                 is_forced=key in forced
                 previous=self.last_known_stream_sinks.get(idx)
-                if previous is not None and current != previous and not is_forced:
-                    # Seen stream was moved outside BAM since our last action.
-                    self.manual_stream_overrides.add(idx)
-                self.last_known_stream_sinks[idx]=current
                 target_profile=profiles.get(owners.get(key))
+                self.last_known_stream_sinks[idx]=current
+                if is_forced:
+                    self.ee_retried.discard(idx)
+                    self.manual_stream_overrides.discard(idx)
                 if not target_profile or not target_profile.get('enabled',True):continue
                 dest=POOL[target_profile['slot']]
                 if dest not in sinks:
-                    if is_forced:
-                        raise AudioError('Saída Chat ainda indisponível; ative bam_chat na próxima sessão PipeWire')
-                    continue
-                if current==sinks.get(dest):continue
-                if not is_forced and (idx in self.manual_stream_overrides or current in pool_indices):
+                    raise AudioError('Saída BAM indisponível: '+dest)
+                # Respect individually chosen routes, including another BAM
+                # channel. The sole exception is a known EasyEffects takeover
+                # immediately after our own intended destination: one retry.
+                reclaimed=False
+                if previous is not None and current != previous and not is_forced:
+                    if (previous == sinks[dest] and
+                            current == sinks.get('easyeffects_sink') and
+                            'easyeffects_sink' in sinks and
+                            idx not in self.ee_retried and
+                            idx not in self.manual_stream_overrides):
+                        self.ee_retried.add(idx)
+                        reclaimed=True
+                        print('BAM: EasyEffects retomou '+key+'; única tentativa de recuperação.',flush=True)
+                    else:
+                        self.manual_stream_overrides.add(idx)
+                        if current == sinks.get('easyeffects_sink') and 'easyeffects_sink' in sinks:
+                            print('BAM: rota de '+key+' controlada pelo EasyEffects; exclua o app do processamento de saída ou refaça a associação.',flush=True)
+                if previous is None and key in ('vlc','org.videolan.vlc','vlc-bin'):
+                    print('BAM VLC: primeira observação',idx,'saída',current,'destino',dest,sinks[dest],flush=True)
+                if current==sinks[dest]:continue
+                if not (is_forced or reclaimed) and (idx in self.manual_stream_overrides or current in pool_indices):
                     continue
                 planned.append((stream,dest,target_profile['slot']))
-            # Prewarm the destination bridges; retain idle bridges for fast moves.
-            for slot in dict.fromkeys(slot for _,_,slot in planned):
-                self._ensure_pair(slot,profiles)
+            # A reopened player may already be on the correct virtual sink.
+            # Validate both legs from the same snapshot before moving new audio.
+            live = self._live_slots(streams, sinks, profiles)
+            priority = live | {slot for _, _, slot in planned}
+            needed = priority | self._warm_slots(profiles)
+            requested = {profiles[owners[key]]['slot'] for key in forced if key in owners}
+            for dormant in set(self.pending_rechecks) - needed:
+                self.pending_rechecks.pop(dormant)
+                self.bridge_retry_after.pop(dormant, None)
+            blocked = set()
+            for slot in sorted(needed, key=lambda name: (name not in requested, name not in priority, name)):
+                try:
+                    if slot not in requested and self.bridge_retry_after.get(slot,0)>time.monotonic():
+                        blocked.add(slot)
+                        continue
+                    with self._quiet_start(slot, streams, sinks):
+                        self._restore_playback(slot, profiles, streams, sinks, slot in requested)
+                    self.pending_rechecks.pop(slot, None)
+                except AudioError as exc:
+                    self.pending_rechecks.setdefault(slot, time.monotonic()+2.2)
+                    if slot in requested:
+                        raise
+                    blocked.add(slot)
+                    print('BAM: falha ao reconectar '+slot+' — '+str(exc), flush=True)
+            planned = [entry for entry in planned if entry[2] not in blocked]
             for item,dest,_ in planned:
                 self._move_playback(item,dest)
+                if app_key(item) in ('vlc','org.videolan.vlc','vlc-bin'):
+                    print('BAM VLC: movimento efetuado',item['index'],dest,flush=True)
                 self.last_known_stream_sinks[item['index']]=sinks[dest]
                 self.manual_stream_overrides.discard(item['index'])
                 item['sink']=sinks[dest]
-            self.reconcile_bridges(streams=streams,sinks=sinks)
+            self.reconcile_bridges(streams=streams,sinks=sinks,blocked=blocked)
             return len(planned)
 
     def snapshot(self):
@@ -903,7 +1196,15 @@ class Controller:
                 routed=sum(1 for x in streams if app_key(x) in members and x.get('sink')==sinks.get(target))
                 live_streams=sum(1 for x in streams if x.get('sink')==sinks.get(target)
                                  and type(x.get('index')) is int and x.get('index') not in self.bridge_inputs.values())
+                route_details={}
+                for member in members:
+                    destinations=observed.get(member,{}).get('destinations',[])
+                    route_details[member]={'observed':len(destinations),
+                        'routed':sum(target in sinks and x==sinks[target] for x in destinations),
+                        'easyeffects':sum('easyeffects_sink' in sinks and
+                            x==sinks['easyeffects_sink'] for x in destinations)}
                 channels.append(dict(app=key,apps=list(members),name=pr['name'],
+                  route_details=route_details,
                   sink_name=target,monitor_volume=pr['monitor_volume'],
                   stream_volume=pr['stream_volume'],stream_enabled=pr['stream_enabled'],
                   enabled=pr.get('enabled',True), observed_streams=count,
@@ -1097,7 +1398,7 @@ class Controller:
         with self.mutex:
             try:
                 # Never leave live applications attached to silent bam_* sinks
-                # when this controller is deliberately stopped. Pool stays 8+Chat.
+                # when this controller is deliberately stopped. Pool stays 9/9.
                 available=physical()
                 default=pactl('get-default-sink')
                 fallback=default if default in available else (self.target if self.target in available else None)

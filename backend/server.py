@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """One-shot local service; no self-restart and no periodically rebuilding modules.
 
-One UNIX control socket and one pactl-subscribe event listener. 8 permanent
-sinks are maintained exclusively by PipeWire (v0.9.33 configuration).
+One UNIX control socket and one pactl-subscribe event listener. 9 fixed
+sinks are normally supplied by PipeWire, with recovery of missing endpoints.
 """
 import json, os, re, signal, socket, socketserver, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from core import Controller, AudioError, STATE
+from core import Controller, AudioError, STATE, VERSION, POOL
 
 controller=Controller()
 closing=threading.Event()
@@ -55,11 +55,13 @@ def watch_audio():
     while not closing.is_set():
         try:
             proc=subprocess.Popen(['pactl','subscribe'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                                  text=True,bufsize=1)
+                                  text=True,bufsize=1,env={**os.environ,'LC_ALL':'C'})
         except OSError as e:
             print('Assinatura PipeWire não disponível:',e,flush=True)
-            return
+            closing.wait(2)
+            continue
         try:
+            controller.route_wake.set()
             for line in proc.stdout:
                 if closing.is_set():break
                 if 'sink-input' in line and any(token in line for token in ('new','change','remove')):
@@ -78,8 +80,8 @@ def watch_audio():
             try:proc.wait(timeout=2)
             except subprocess.TimeoutExpired:proc.kill()
         if not closing.is_set():
-            print('Assinatura PipeWire interrompida; sem loop de reinício.',flush=True)
-            return
+            print('BAM: reconectando eventos do PipeWire.',flush=True)
+            closing.wait(2)
 
 def reconcile():
     """Respond to events immediately; recover lost cold-login events.
@@ -91,6 +93,7 @@ def reconcile():
     cold_login_deadline = time.monotonic() + 90.0
     next_cold_login_probe = time.monotonic()
     while not closing.is_set():
+        controller.wake_pending_routes()
         woke = controller.route_wake.wait(timeout=0.5)
         if closing.is_set():
             break
@@ -143,7 +146,7 @@ def main():
     signal.signal(signal.SIGTERM,stop)
     threading.Thread(target=watch_audio,daemon=True,name='bam-events').start()
     threading.Thread(target=reconcile,daemon=True,name='bam-router').start()
-    print('BAM v0.9.38 ready. 8 PipeWire fixed sinks; no legacy services.',flush=True)
+    print(f'BAM v{VERSION} ready. {len(POOL)} PipeWire fixed sinks; no legacy services.',flush=True)
     try:srv.serve_forever(poll_interval=.3)
     finally:
         closing.set();srv.server_close();controller.shutdown()

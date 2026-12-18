@@ -1,179 +1,321 @@
-#!/usr/bin/env python3
-"""BAM v0.9.38.10 consolidated installer. No sudo, no legacy service changes.
-
---apply installs a single opt-in service and starts it ONCE, never enables
-it at login automatically. --enable-login can be used after local validation.
---rollback stops only this service and removes only its installed files.
-"""
-from __future__ import annotations
-import argparse, json, os, shutil, subprocess, sys, tempfile, socket, time
+"""Instalador por usuário para o BAM Mixer."""
+import argparse
+import datetime
+import fcntl
+import hashlib
+import json
+import os
 from pathlib import Path
-BASE=Path(__file__).resolve().parent
-HOME=Path.home()
-APP=HOME/'.local/share/bam-mixer-v0938'
-BIN=HOME/'.local/bin/bam-mixer-v0938'
-UNIT=HOME/'.config/systemd/user/bam-mixer-v0938.service'
-DESKTOP=HOME/'.local/share/applications/io.github.bam.AudioMixer.v0938.desktop'
-STATE=HOME/'.local/state/bam-mixer-v0938-installer'
-MARKER=STATE/'manifest.json'
-LEGACY=['bam-mixer-v0937.service','bam-audio.service','bam-rust-bridge-keeper.service','bam-rust-channel-manager.service',
- 'bam-rust-control-api.service','bam-rust-default-audio.service','bam-rust-native-daemon.service',
- 'bam-rust-native-restore.service','bam-rust-stream-master-restore.service',
- 'bam-rust-vlc-router.service','bam-mixer-boot-recovery.service',
- 'bam-rust-native-restore-retry.timer','bam-rust-stream-master-restore.timer']
-POOL=['bam_browser','bam_music','bam_system','bam_game','bam_aux_1','bam_aux_2','bam_aux_3','bam_aux_4','bam_chat']
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
 
-def command(*args,allow_fail=False):
-    proc=subprocess.run(args,capture_output=True,text=True,errors='replace',timeout=10)
-    if proc.returncode and not allow_fail:raise RuntimeError((proc.stderr or proc.stdout).strip()[:300])
-    return proc.stdout.strip()
+ROOT = Path(__file__).resolve().parent
+HOME = Path.home()
+DATA = HOME/'.local/share'
+CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')
+STATE = Path(os.environ.get('XDG_STATE_HOME') or HOME/'.local/state')/'bam-installer'
+APP = DATA/'bam-mixer-v0938'
+ID = 'io.github.bam.AudioMixer.v0938'
+SERVICE = 'bam-mixer-v0938.service'
+UNIT = CONFIG/'systemd/user'/SERVICE
+DESKTOP = DATA/'applications'/(ID+'.desktop')
+ICON = DATA/'icons/hicolor/512x512/apps'/(ID+'.png')
+LAUNCH = HOME/'.local/bin/bam-mixer'
+VERSION = '0.9.39'
+SOCK = Path(os.environ.get('XDG_RUNTIME_DIR') or '/run/user/'+str(os.getuid()))/'bam-mixer-v0938/control.sock'
+SINKS = {'bam_'+slot for slot in ('browser','music','game','system','aux_1','aux_2','aux_3','aux_4','chat','stream_master_v1')}
+UNIT_TEXT = """[Unit]
+Description=BAM Mixer — controlador de áudio
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service wireplumber.service
+StartLimitIntervalSec=90
+StartLimitBurst=4
 
-def check():
-    if os.geteuid()==0:raise RuntimeError('Não execute como root/sudo')
-    states=[]
-    for unit in LEGACY:
-        s=command('systemctl','--user','is-active',unit,allow_fail=True)
-        if s in ('active','activating','reloading'):states.append(unit)
-    if states:raise RuntimeError('Serviços antigos ainda ativos: '+', '.join(states))
-    sinks={line.split()[1] for line in command('pactl','list','short','sinks').splitlines() if len(line.split())>=2}
-    if set(POOL)-sinks:raise RuntimeError('Instale primeiro o pool de nove canais; faltam: '+', '.join(sorted(set(POOL)-sinks)))
-    for x in ('backend/core.py','backend/server.py','backend/manager.py','ui/bam_ui.py','ui/bam_transport.py'):
-        if not (BASE/x).is_file():raise RuntimeError('Arquivo ausente: '+x)
-    # Monitor is selected dynamically by backend/core.py. Do not block installation
-    # when a previously saved device changed profile/name or is not yet connected.
-    physical=command('pactl','get-default-sink',allow_fail=True)
-    if not physical or physical.startswith(('bam_','bam-')) or physical not in sinks:
-        print('AVISO: sem saída física padrão disponível agora; o Monitor aguardará uma saída.')
-    if not shutil.which('parec') and not shutil.which('pacat'):
-        print('AVISO: faltam parec/pacat; os medidores não terão amostragem')
-    print('Pré-checagem APROVADA: pool 9/9; BAM antigo inativo; saída física padrão: '+
-          physical)
-    return True
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B "%h/.local/share/bam-mixer-v0938/backend/server.py"
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=30
 
-def service_text():
-    py='/usr/bin/python3'
-    return ("[Unit]\nDescription=BAM Mixer v0.9.38 independent pool controller\n"
-            "After=pipewire-pulse.service wireplumber.service\n"
-            "Wants=pipewire-pulse.service wireplumber.service\n"
-            "StartLimitIntervalSec=120\nStartLimitBurst=1\n\n"
-            "[Service]\nType=simple\n"
-            f'ExecStart={py} "{APP}/backend/server.py"\n'
-            "Restart=no\nTimeoutStopSec=20s\nUMask=0077\n"
-            "NoNewPrivileges=true\n\n[Install]\nWantedBy=default.target\n")
-
+[Install]
+WantedBy=default.target
+"""
+SCRIPT = """#!/usr/bin/env bash
+set -eu
+systemctl --user start bam-mixer-v0938.service
+exec /usr/bin/python3 -B "$HOME/.local/share/bam-mixer-v0938/ui/bam_ui.py" "$@"
+"""
 def desktop_text():
-    return ("[Desktop Entry]\nType=Application\nName=BAM Mixer 0.9.38\n"
-            "Comment=Mixer de áudio PipeWire (pool independente)\n"
-            f'Exec={BIN}\nTerminal=false\nCategories=AudioVideo;Audio;\n'
-            'StartupNotify=true\n')
+    path=str(LAUNCH).replace('%','%%')
+    for char in ('\\','"','$','`'):
+        path=path.replace(char,'\\'+char)
+    return f"""[Desktop Entry]
+Type=Application
+Name=BAM Mixer
+Comment=Misturador de áudio para monitor e transmissão
+Exec="{path}"
+Icon={ID}
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=BAM;PipeWire;Volume;Monitor;Stream;
+StartupWMClass={ID}
+StartupNotify=true
+"""
 
-def shell_text():
-    return ("#!/bin/sh\n"
-            f'exec /usr/bin/python3 "{APP}/ui/bam_ui.py" "$@"\n')
+def ctl(*args,check=True):
+    return subprocess.run(['systemctl','--user',*args],check=check,capture_output=True,text=True,timeout=45)
 
-def atomic_text(path,content,mode=0o600):
-    path.parent.mkdir(parents=True,mode=0o700,exist_ok=True)
-    tmp=path.with_name('.'+path.name+'.bam-temp')
-    if tmp.exists():raise RuntimeError('Arquivo temporário já existe: '+str(tmp))
-    try:
-        with tmp.open('x',encoding='utf-8') as f:
-            os.fchmod(f.fileno(),mode);f.write(content);f.flush();os.fsync(f.fileno())
-        os.replace(tmp,path)
-    finally:
-        tmp.unlink(missing_ok=True)
+def exists(path):
+    return path.exists() or path.is_symlink()
 
-def wait_service_ready(timeout=6.0):
-    """Confirm that the new API socket actually answers; starting systemd is not enough."""
-    runtime=Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
-    target=runtime/'bam-mixer-v0938/control.sock'
-    deadline=time.monotonic()+timeout
+def verify():
+    expected={'VERSION.txt','bam.png'}
+    expected.update(str(p.relative_to(ROOT)) for folder in ('backend','ui')
+                    for p in (ROOT/folder).glob('*.py'))
+    for line in (ROOT/'SHA256SUMS').read_text().splitlines():
+        digest,name=line.split('  ',1)
+        if name not in expected:
+            raise RuntimeError('Arquivo inesperado ou repetido no manifesto: '+name)
+        expected.remove(name)
+        path=ROOT/name
+        if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+            raise RuntimeError('Arquivo alterado: '+name)
+    if expected:
+        raise RuntimeError('Arquivos fora do manifesto: '+', '.join(sorted(expected)))
+    for path in [*ROOT.glob('backend/*.py'), *ROOT.glob('ui/*.py')]:
+        compile(path.read_bytes(),str(path),'exec')
+    if (ROOT/'VERSION.txt').read_text().strip()!=VERSION:
+        raise RuntimeError('Versão do pacote inválida.')
+
+def preflight():
+    verify()
+    if not os.getuid():
+        raise RuntimeError('Use seu usuário normal, sem sudo.')
+    for binary in ('pactl','systemctl'):
+        if not shutil.which(binary):
+            raise RuntimeError('Comando ausente: '+binary)
+    if not (shutil.which('parec') or shutil.which('pacat')):
+        raise RuntimeError('Instale parec ou pacat para os medidores.')
+    import gi
+    gi.require_version('Gtk','4.0')
+    gi.require_version('Gdk','4.0')
+    from gi.repository import Gtk, Gdk, Gio
+    import cairo
+    sys.path.insert(0,str(ROOT/'ui'))
+    import visual, bam_ui
+    if not Gdk.Display.get_default():
+        raise RuntimeError('Execute dentro da sessão gráfica do GNOME.')
+    provider=Gtk.CssProvider()
+    errors=[]
+    def parse_error(_,section,error):
+        if 'warning' not in str(error.domain).lower():
+            errors.append(str(error))
+    provider.connect('parsing-error',parse_error)
+    for name in visual.THEMES:
+        data=visual.normalize(dict(selected=name,colors={'demo':'#FF6600'}))
+        provider.load_from_data(visual.stylesheet(data).encode())
+    if errors:
+        raise RuntimeError('Estilo GTK incompatível: '+errors[0])
+    Gtk.ColorButton.new_with_rgba(Gdk.RGBA())
+    visual.index_apps(Gio.AppInfo.get_all())
+    bam_ui.start_gui(validate_only=True)
+    subprocess.run(['pactl','info'],check=True,timeout=6,stdout=subprocess.DEVNULL)
+    if APP.is_symlink() or (APP.exists() and not (APP/'backend/core.py').is_file()):
+        raise RuntimeError('Diretório de destino desconhecido: '+str(APP))
+    if APP.exists() and (APP/'VERSION').read_text().strip() not in ('0.9.38.25','0.9.38.26','0.9.38.27','0.9.38.28','0.9.38.29','0.9.38.30','0.9.38.31',VERSION):
+        raise RuntimeError('A migração foi preparada para as versões 0.9.38.25 a 0.9.38.31.')
+    if exists(LAUNCH) and 'bam' not in LAUNCH.read_text(errors='replace').lower():
+        raise RuntimeError('Comando de outro aplicativo em '+str(LAUNCH))
+    if APP in ROOT.parents or APP==ROOT:
+        raise RuntimeError('Extraia o pacote em Downloads antes de instalar.')
+    for proc in Path('/proc').glob('[0-9]*/cmdline'):
+        try:
+            if proc.stat().st_uid==os.getuid() and any(arg.rsplit(b'/',1)[-1]==b'bam_ui.py' for arg in proc.read_bytes().split(b'\0')):
+                raise RuntimeError('Feche a janela do BAM antes da instalação.')
+        except OSError:
+            pass
+
+def old_files():
+    # Only exact legacy BAM shortcuts and previous incremental backup folders.
+    for path in (DATA/'applications').glob('*.desktop'):
+        if path==DESKTOP or path.is_symlink() or not path.is_file():
+            continue
+        text=path.read_text(errors='replace')
+        if any(line.startswith('Exec=') and ('bam-mixer-v0938/' in line or
+               '/.local/bin/bam-mixer' in line) for line in text.splitlines()) and 'BAM' in text.upper():
+            yield path
+    for path in DATA.glob('bam-v0938-backup-*'):
+        if path.is_dir() and not path.is_symlink() and (path/'backend/core.py').is_file() and (path/'VERSION').is_file():
+            yield path
+
+def healthy():
+    deadline=time.monotonic()+30
+    msg='Aguardando serviço'
     while time.monotonic()<deadline:
         try:
-            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
-                conn.settimeout(.25)
-                conn.connect(str(target))
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(3)
+                conn.connect(str(SOCK))
                 conn.sendall(b'{"op":"ping"}\n')
-                raw=conn.recv(4096)
-                obj=json.loads(raw.split(b'\n',1)[0])
-                return bool(obj.get('ok') and str(obj.get('data',{}).get('version','')).startswith('0.9.38') and obj.get('data',{}).get('ready',True))
-        except (OSError,ValueError,TypeError,AttributeError):
-            time.sleep(.20)
-    return False
+                reply=json.loads(conn.makefile('rb').readline())
+            if reply.get('data',{}).get('version')!=VERSION:
+                raise ValueError('API com versão divergente')
+            sinks=json.loads(subprocess.check_output(['pactl','-f','json','list','sinks'],timeout=4))
+            missing=SINKS-{row['name'] for row in sinks}
+            if missing:
+                raise ValueError('Ausentes: '+str(sorted(missing)))
+            ctl('is-active','--quiet',SERVICE)
+            return
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:
+            msg=str(exc)
+            time.sleep(.4)
+    raise RuntimeError(msg)
 
-def apply():
-    check()
-    if MARKER.exists() or APP.exists() or any(x.exists() for x in (BIN,UNIT,DESKTOP)):
-        raise RuntimeError('Instalação v0.9.38 já encontrada; recusei sobrescrever arquivos existentes')
-    APP.parent.mkdir(parents=True,exist_ok=True)
-    STAGE=Path(tempfile.mkdtemp(prefix='.bam-v0938-stage-',dir=APP.parent))
-    try:
-        shutil.copytree(BASE/'backend',STAGE/'backend')
-        shutil.copytree(BASE/'ui',STAGE/'ui')
-        (STAGE/'VERSION').write_text('0.9.38\n',encoding='utf-8')
-        APP.parent.mkdir(parents=True,exist_ok=True)
-        os.rename(STAGE,APP)
-    finally:
-        if STAGE.exists():shutil.rmtree(STAGE)
-    atomic_text(BIN,shell_text(),0o700)
-    atomic_text(UNIT,service_text())
-    atomic_text(DESKTOP,desktop_text(),0o644)
-    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
-    atomic_text(MARKER,json.dumps({'version':'0.9.38','app':str(APP),'bin':str(BIN),
-                                   'unit':str(UNIT),'desktop':str(DESKTOP)})+'\n')
-    command('systemctl','--user','daemon-reload')
-    print('Arquivos instalados. Iniciando serviço UMA VEZ; sem autostart e sem reinício automático.')
-    run=subprocess.run(['systemctl','--user','start','bam-mixer-v0938.service'],text=True,capture_output=True,timeout=25)
-    if run.returncode:
-        print('Serviço não iniciou:',(run.stderr or run.stdout)[:600])
-        print('Diagnóstico: journalctl --user -u bam-mixer-v0938.service -n 80 --no-pager')
-        print('Reversão: python3 instalar.py --rollback')
-        return 2
-    if not wait_service_ready():
-        print('BAM: serviço iniciou mas API não respondeu; mantendo autostart desativado.')
-        print('Diagnóstico: journalctl --user -u bam-mixer-v0938.service -n 80 --no-pager')
-        print('Reversão: python3 instalar.py --rollback')
-        return 2
-    print('BAM v0.9.38 iniciado; API respondeu. Interface: bam-mixer-v0938')
-    return 0
+def move(src,dst):
+    dst.parent.mkdir(parents=True,exist_ok=True)
+    shutil.move(str(src),str(dst))
 
-def rollback():
-    if not MARKER.exists():raise RuntimeError('Nenhum manifesto de instalação v0.9.38')
-    saved=json.loads(MARKER.read_text(encoding='utf-8'))
-    if saved.get('version')!='0.9.38' or saved.get('app')!=str(APP):
-        raise RuntimeError('Manifesto não reconhecido')
-    command('systemctl','--user','disable','--now','bam-mixer-v0938.service',allow_fail=True)
-    if command('systemctl','--user','is-active','bam-mixer-v0938.service',allow_fail=True) in ('active','activating','deactivating'):
-        raise RuntimeError('O controlador ainda está ativo; não apagarei arquivos em uso. Verifique journalctl ou reinicie a sessão.')
-    if (APP/'VERSION').read_text(encoding='utf-8').strip()!='0.9.38':
-        raise RuntimeError('Pasta de instalação alterada; não apagar')
-    for dest,text in [(BIN,shell_text()),(UNIT,service_text()),(DESKTOP,desktop_text())]:
-        if dest.is_symlink() or not dest.is_file() or dest.read_text(encoding='utf-8')!=text:
-            raise RuntimeError('Arquivo alterado, não apagar: '+str(dest))
-    shutil.rmtree(APP)
-    for dest in (BIN,UNIT,DESKTOP):dest.unlink()
-    MARKER.unlink()
-    command('systemctl','--user','daemon-reload')
-    print('Aplicativo e serviço v0.9.38 removidos; pool 8/8 e perfis mantidos.')
-    return 0
+def restore(folder,meta):
+    ctl('stop',SERVICE,check=False)
+    ctl('disable',SERVICE,check=False)
+    for entry in reversed(meta['files']):
+        dst=Path(entry['path'])
+        saved=folder/'previous'/entry['key']
+        if entry['old'] and not exists(saved):
+            continue
+        if exists(dst):
+            move(dst,folder/'replaced'/str(uuid.uuid4()))
+        if entry['old']:
+            move(saved,dst)
+    ctl('daemon-reload')
+    if meta['enabled']:
+        ctl('enable',SERVICE)
+    if meta['active']:
+        ctl('start',SERVICE)
+    (folder/'restored').touch()
+
+def vlc_entries():
+    modes=[]
+    if shutil.which('vlc'):
+        modes.append('native')
+    if shutil.which('flatpak'):
+        try:
+            if subprocess.run(['flatpak','info','org.videolan.VLC'],capture_output=True,timeout=5).returncode==0:
+                modes.append('flatpak')
+        except (OSError,subprocess.TimeoutExpired):
+            print('Não foi possível verificar o VLC Flatpak.')
+    for mode in modes:
+        label='VLC via BAM'
+        if len(modes)>1:
+            label+=' (Flatpak)' if mode=='flatpak' else ' (nativo)'
+        icon='org.videolan.VLC' if mode=='flatpak' else 'vlc'
+        path=str(APP/'backend/vlc_direct.py').replace('%','%%')
+        for char in (chr(92),'"','$',chr(96)):
+            path=path.replace(char,chr(92)+char)
+        yield mode,f"""[Desktop Entry]
+Type=Application
+Name={label}
+Exec=/usr/bin/python3 -B "{path}" {mode}
+Icon={icon}
+Terminal=false
+Categories=AudioVideo;Player;
+"""
+
+def install():
+    preflight()
+    DATA.mkdir(parents=True,exist_ok=True)
+    folder=Path(tempfile.mkdtemp(prefix=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-'),dir=STATE))
+    meta={'files':[],'enabled':ctl('is-enabled',SERVICE,check=False).returncode==0,
+          'active':ctl('is-active',SERVICE,check=False).returncode==0}
+    def write_meta():
+        (folder/'restore.json').write_text(json.dumps(meta,indent=2))
+    with tempfile.TemporaryDirectory(dir=DATA,prefix='.bam-stage-') as tmp:
+        stage=Path(tmp)
+        for row in (ROOT/'SHA256SUMS').read_text().splitlines():
+            _,relative=row.split('  ',1)
+            output=stage/'app'/('VERSION' if relative=='VERSION.txt' else relative)
+            output.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(ROOT/relative,output)
+        for name in ('plugins','presets'):
+            source=APP/name
+            if source.is_dir() and not source.is_symlink():
+                shutil.copytree(source,stage/'app'/name,symlinks=True,
+                                ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+        (stage/'unit').write_text(UNIT_TEXT)
+        (stage/'desktop').write_text(desktop_text())
+        (stage/'launch').write_text(SCRIPT)
+        (stage/'launch').chmod(0o755)
+        shutil.copyfile(ROOT/'bam.png',stage/'icon')
+        changes=[(APP,'app'),(UNIT,'unit'),(LAUNCH,'launch'),(ICON,'icon'),(DESKTOP,'desktop')]
+        for mode,entry in vlc_entries():
+            key='vlc-'+mode
+            dest=DATA/'applications'/(ID+'.'+key+'.desktop')
+            if exists(dest) and (dest.is_symlink() or 'vlc_direct.py' not in dest.read_text(errors='replace')):
+                raise RuntimeError('Atalho desconhecido: '+str(dest))
+            (stage/key).write_text(entry)
+            changes.append((dest,key))
+        destinations={dst for dst,_ in changes}
+        changes.extend((path,'legacy-'+str(i)) for i,path in enumerate(old_files()) if path not in destinations)
+        for dst,key in changes:
+            print('Atualizar' if (stage/key).exists() else 'Arquivar',dst,flush=True)
+        print('Recuperação:',folder,flush=True)
+        write_meta()
+        try:
+            if meta['active']:
+                ctl('stop',SERVICE)
+            for dst,key in changes:
+                old=exists(dst)
+                meta['files'].append(dict(path=str(dst),key=key,old=old))
+                write_meta()
+                if old:
+                    move(dst,folder/'previous'/key)
+                if (stage/key).exists():
+                    move(stage/key,dst)
+            ctl('daemon-reload')
+            ctl('enable','--now',SERVICE)
+            healthy()
+        except BaseException:
+            print('Falha na instalação. Restaurando a versão anterior.',flush=True)
+            restore(folder,meta)
+            raise
+    (STATE/'latest').write_text(folder.name)
+    print('BAM '+VERSION+' instalado. API ativa, nove canais e Stream Master presentes.')
 
 def main():
-    p=argparse.ArgumentParser()
-    g=p.add_mutually_exclusive_group(required=True)
-    for action in ('check','apply','rollback','enable-login','disable-login'):
-        g.add_argument('--'+action,action='store_true')
-    x=p.parse_args()
-    try:
-        if x.check:return 0 if check() else 2
-        if x.apply:return apply()
-        if x.rollback:return rollback()
-        if not MARKER.exists():raise RuntimeError('Instale antes de mudar autostart')
-        unit='bam-mixer-v0938.service'
-        if x.enable_login:
-            raise RuntimeError('Autostart systemd descontinuado. Use: python3 startup/instalar.py --apply (GNOME pós-login +10s)')
+    parser=argparse.ArgumentParser()
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--verificar',action='store_true')
+    mode.add_argument('--restaurar',action='store_true')
+    args=parser.parse_args()
+    if os.getuid()==0:
+        raise RuntimeError('Execute sem sudo.')
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (STATE/'lock').open('w') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if args.verificar:
+            preflight()
+            print('Pré-requisitos atendidos. Itens antigos para arquivar:',*old_files(),sep='\n')
+        elif args.restaurar:
+            folder=STATE/(STATE/'latest').read_text().strip()
+            if folder.resolve().parent!=STATE.resolve() or (folder/'restored').exists():
+                raise RuntimeError('Backup indisponível ou já restaurado.')
+            restore(folder,json.loads((folder/'restore.json').read_text()))
+            print('Instalação anterior restaurada.')
         else:
-            command('systemctl','--user','disable',unit)
-            print('Autostart desabilitado sem interromper o serviço atual')
-        return 0
-    except (RuntimeError,OSError,ValueError,subprocess.TimeoutExpired) as e:
-        print('BAM instalador:',e,file=sys.stderr);return 2
-if __name__=='__main__':sys.exit(main())
+            install()
+    for cmd,folder in [('update-desktop-database',DATA/'applications'),('gtk-update-icon-cache',DATA/'icons/hicolor')]:
+        if not args.verificar and shutil.which(cmd) and folder.is_dir():
+            subprocess.run([cmd,*(['-f','-t'] if cmd.startswith('gtk') else []),str(folder)],check=False)
+
+if __name__=='__main__':
+    try:
+        main()
+    except Exception as exc:
+        print('BAM:',exc,getattr(exc,'stderr','') or '',file=sys.stderr)
+        sys.exit(1)

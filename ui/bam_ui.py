@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BAM Mixer UI 0.9.31 — latest-wins gains and immediate transfer presentation.
+"""BAM Mixer UI 0.9.39 — latest-wins gains and immediate transfer presentation.
 
 Original GTK4 frontend: channel controls use only the local BAM Control API.
 Passive meters read verified Pulse monitor sources in RAM; no audio routing writes.
@@ -8,6 +8,9 @@ BAM is independent software, not affiliated with Elgato/Corsair.
 Responsive layout follows familiar mixing-console conventions; assets are original.
 """
 import argparse
+import visual
+import layout
+from pathlib import Path
 import os
 from concurrent.futures import ThreadPoolExecutor
 import sys
@@ -33,7 +36,7 @@ from interaction_state import FaderConvergence, project_associations
 # the already-running BAM window. Audio still uses the EXISTING working API.
 APP_ID = ('io.github.bam.AudioMixer.preview0937'
           if os.environ.get('BAM_UI_PREVIEW') == '1' else 'io.github.bam.AudioMixer.v0938')
-VERSION = '0.9.38.26'
+VERSION = '0.9.39'
 
 # The Control API 0.5.0 safety extension is required for staged channel creation.
 CSS = r'''
@@ -158,71 +161,19 @@ scale.bam-master-scale:focus-visible slider { border-color: #81b6fc; }
 '''
 
 
-# Fixed-size channel strips, regardless of maximized window dimensions.
-# Inputs scroll horizontally and vertically; outputs stay pinned below.
-# Use available window space in both maximized and windowed views.
-WORKSPACE_SIDE_INSET = 24
-MAX_CARD_WIDTH = 240
 DEVICE_FIELD_WIDTH = 254
 DEVICE_FIELD_HEIGHT = 34
 WINDOW_WIDTH = 1160
 WINDOW_HEIGHT = 750
 MIN_WIDTH = 680
-MIN_HEIGHT = 660
-CARD_WIDTH = 165
-CARD_HEIGHT = 390
-MAX_CARD_HEIGHT = 790
-
-
-def responsive_card_height(window_height):
-    """Use the height above the pinned I/O rows instead of leaving a gap.
-
-    The 360 px reserve covers the header, strip heading, OUTPUTS board and
-    footer at ordinary GNOME scale. Small windows keep scrollable strips;
-    tall windows expand faders, not arbitrary blank space between panels.
-    """
-    try:
-        height = int(window_height)
-    except (TypeError, ValueError, OverflowError):
-        return CARD_HEIGHT
-    return max(CARD_HEIGHT, min(MAX_CARD_HEIGHT, height - 355))
-FADER_HEIGHT = 180
+MIN_HEIGHT = 580
+FADER_HEIGHT = 96
 MAX_CHANNELS = 9
 MAX_APPS_PER_CHANNEL = 8
 
 
 # Desktop icon identities are discovered from the running system, not a
 # per-application whitelist baked into BAM.
-
-def available_workspace_width(window_width):
-    """Fill the window, without a hard-coded maximum in maximized mode."""
-    try:
-        width = int(window_width)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if width <= 0:
-        return None
-    return max(1, width - WORKSPACE_SIDE_INSET)
-
-
-def responsive_card_width(window_width, count):
-    """Keep card/fader proportions; expand modestly on wide screens.
-
-    A narrow window scrolls horizontally rather than crushing controls.
-    Width changes do not destroy or reparent the GTK card widgets.
-    """
-    width = available_workspace_width(window_width)
-    if width is None:
-        return CARD_WIDTH
-    visible = max(1, min(MAX_CHANNELS, int(count)))
-    available = max(1, width - 34 - (visible - 1) * 10)
-    return max(CARD_WIDTH, min(MAX_CARD_WIDTH, available // visible))
-
-
-def output_compact_mode(window_width):
-    width = available_workspace_width(window_width)
-    return width is not None and width < 785
-
 
 def channel_apps(channel):
     """Show member applications sharing one real channel (legacy-compatible)."""
@@ -298,9 +249,9 @@ def check():
         return 2
     try:
         ping = transport.request('ping')
-        if not isinstance(ping, dict) or ping.get('version') != '0.9.38':
-            raise transport.BAMError('Esta interface requer a API BAM 0.9.38. '
-                                     'Conecte apenas ao controlador BAM v0.9.38.')
+        if not isinstance(ping, dict) or ping.get('version') != VERSION:
+            raise transport.BAMError('Esta interface requer a API BAM 0.9.39. '
+                                     'Conecte apenas ao controlador BAM v0.9.39.')
         status = transport.snapshot()
         print('API:', ping)
         print('Motor:', status.get('version'), '| serviço:', status.get('service'))
@@ -320,7 +271,7 @@ def check():
     return 0
 
 
-def start_gui():
+def start_gui(validate_only=False):
     try:
         import gi
         gi.require_version('Gtk', '4.0')
@@ -351,34 +302,47 @@ def start_gui():
         while box.get_first_child():
             box.remove(box.get_first_child())
 
+    appearance = visual.load()
+    icons = {}
+    def reload_icons(*_):
+        icons.clear()
+        icons.update(visual.index_apps(Gio.AppInfo.get_all()))
+    reload_icons()
+    app_monitor = Gio.AppInfoMonitor.get()
+    app_monitor.connect('changed', reload_icons)
+
     def icon_for_app(app_key):
-        """Best-effort GNOME desktop icon with a safe generic fallback."""
-        name = str(app_key).strip()
-        ids = (name + '.desktop',)
-        icon = None
-        desktop_info = getattr(Gio, 'DesktopAppInfo', None)
-        if desktop_info is not None:
-            for desktop_id in ids:
-                try:
-                    info = desktop_info.new(desktop_id)
-                    if info is not None:
-                        icon = info.get_icon()
-                        if icon is not None:
-                            break
-                except (ValueError, TypeError, GLib.Error):
-                    continue
-        if icon is not None:
-            img = Gtk.Image.new_from_gicon(icon)
-        else:
-            # Use only icons actually available in the current theme.
-            theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
-            candidates = (name.lower(), 'application-x-executable-symbolic')
-            fallback = next((candidate for candidate in candidates if theme.has_icon(candidate)),
-                            'application-x-executable-symbolic')
-            img = Gtk.Image.new_from_icon_name(fallback)
-        img.set_pixel_size(15)
-        img.set_tooltip_text('Aplicativo associado: ' + name)
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        name = appearance['icons'].get(app_key,app_key)
+        img = None
+        for candidate in visual.candidates(name):
+            icon = icons.get(visual.normalized(candidate))
+            if icon and (not isinstance(icon,Gio.ThemedIcon) or
+                         any(theme.has_icon(n) for n in icon.get_names())):
+                img = Gtk.Image.new_from_gicon(icon)
+                break
+            if theme.has_icon(candidate):
+                img = Gtk.Image.new_from_icon_name(candidate)
+                break
+        if img is None:
+            img=Gtk.Image.new_from_icon_name('application-x-executable-symbolic')
+        img.set_pixel_size(18)
+        img.set_tooltip_text('Aplicativo associado: ' + app_key)
         return img
+
+    def rgba(value):
+        result=Gdk.RGBA()
+        result.parse(value)
+        return result
+
+    def hex_color(widget):
+        c=widget.get_rgba()
+        return '#' + ''.join(f'{round(v*255):02X}' for v in (c.red,c.green,c.blue))
+
+    def swatch(value):
+        button=Gtk.ColorButton.new_with_rgba(rgba(value))
+        button.set_use_alpha(False)
+        return button
 
     def make_drag_source(widget, kind, key, can_prepare=None):
         """One GTK4 drag source per surface, with explicit child priority.
@@ -509,8 +473,8 @@ def start_gui():
             self.linked = False
             self.link_ratio = self.window.get_link_ratio(self.key)
             self.add_css_class('bam-channel')
-            # A card has a constant natural footprint on every window size.
-            self.set_size_request(CARD_WIDTH, CARD_HEIGHT)
+            self.add_css_class(visual.channel_class(self.key))
+            self.set_size_request(-1,-1)
             self.set_hexpand(False)
             self.set_vexpand(False)
             self.set_halign(Gtk.Align.START)
@@ -523,10 +487,10 @@ def start_gui():
             words.set_hexpand(True)
             self.name = label('', 'bam-app-label')
             self.name.set_ellipsize(Pango.EllipsizeMode.END)
-            self.name.set_max_width_chars(16)
+            self.name.set_max_width_chars(24)
             words.append(self.name)
             # Icon-only list: the channel title remains independent of apps.
-            self.apps_row = hbox(1)
+            self.apps_row = Gtk.Grid()
             self.apps_row.add_css_class('bam-channel-apps')
             self.apps_row.set_halign(Gtk.Align.START)
             words.append(self.apps_row)
@@ -544,6 +508,9 @@ def start_gui():
             channel_source.connect('drag-cancel', self.on_channel_drag_cancel)
             menu = icon_button('open-menu-symbolic', 'Configurar canal')
             menu.connect('clicked', self.show_settings)
+            add_app=icon_button('list-add-symbolic','Escolher ou mover aplicativos para este canal')
+            add_app.connect('clicked',lambda *_:self.window.request_select_apps(self.key,None))
+            heading.append(add_app)
             heading.append(menu)
             self.append(heading)
             # The extra horizontal pre-fader input meter and all channel
@@ -564,13 +531,17 @@ def start_gui():
             self.scale = {}
             self.values = {}
             self.gain_meters = {}
+            self.heading,self.faders=heading,faders
+            self.parts={}
+            self.in_table=None
             for field, title in [('monitor_volume', 'MONITOR'), ('stream_volume', 'STREAM')]:
                 section = vbox(7)
                 section.set_halign(Gtk.Align.FILL)
                 section.set_hexpand(True)
                 section.set_vexpand(True)
                 section.set_size_request(67, -1)
-                section.append(label(title, 'bam-fader-legend', xalign=.5))
+                legend=label(title,'bam-fader-legend',xalign=.5)
+                section.append(legend)
                 pair = hbox(5)
                 pair.set_halign(Gtk.Align.CENTER)
                 pair.set_hexpand(True)
@@ -588,6 +559,7 @@ def start_gui():
                 meter.set_size_request(11, FADER_HEIGHT)
                 meter.set_tooltip_text('Estimativa pós-fader: pico real da entrada × ganho do canal. Não é uma segunda captura.')
                 pair.append(meter)
+                self.parts[field]=(section,legend,pair)
                 section.append(pair)
                 number = label('100%', 'bam-number', xalign=.5)
                 section.append(number)
@@ -619,9 +591,89 @@ def start_gui():
             self.stream_button.set_tooltip_text('Enviar / remover canal da Stream (OBS)')
             self.stream_button.connect('toggled', self.on_stream_toggle)
             actions.append(self.stream_button)
+            self.actions=actions
             self.append(actions)
+            self.monitor_button.connect('toggled',self.route_icons)
+            self.stream_button.connect('toggled',self.route_icons)
             self.sync(channel)
             self.suppress = False
+
+        def set_view(self, table, heading_width):
+            if self.in_table == table:
+                self.heading.set_size_request(heading_width if table else -1,-1)
+                return
+            self.in_table=table
+            self.route_icons()
+            # Reuse each scale, meter and action, including pending edits and link ratios.
+            self.set_orientation(Gtk.Orientation.HORIZONTAL if table else Gtk.Orientation.VERTICAL)
+            self.set_spacing(8 if table else 5)
+            set_class_if_changed(self,'matrix-row',table)
+            self.heading.set_size_request(heading_width if table else -1,-1)
+            self.heading.set_hexpand(not table)
+            self.name.set_max_width_chars(9 if table else 16)
+            self.heading.set_valign(Gtk.Align.CENTER)
+            self.faders.set_homogeneous(True)
+            self.faders.set_spacing(14 if table else 5)
+            self.faders.set_valign(Gtk.Align.CENTER if table else Gtk.Align.FILL)
+            self.faders.set_vexpand(not table)
+            self.actions.set_valign(Gtk.Align.CENTER)
+            self.actions.set_size_request(34 if table else -1,-1)
+            self.set_halign(Gtk.Align.FILL)
+            self.set_valign(Gtk.Align.FILL)
+            self.set_hexpand(True)
+            self.set_vexpand(not table)
+            for field,button in [('monitor_volume',self.monitor_button),('stream_volume',self.stream_button)]:
+                section,legend,pair=self.parts[field]
+                slider=self.scale[field]
+                meter=self.gain_meters[field]
+                number=self.values[field]
+                section.set_spacing(1 if table else 4)
+                section.set_vexpand(not table)
+                legend.set_visible(not table)
+                pair.set_spacing(5)
+                pair.set_hexpand(True)
+                pair.set_halign(Gtk.Align.FILL if table else Gtk.Align.CENTER)
+                pair.set_vexpand(not table)
+                slider.set_orientation(Gtk.Orientation.HORIZONTAL if table else Gtk.Orientation.VERTICAL)
+                slider.set_inverted(not table)
+                slider.set_hexpand(table)
+                slider.set_vexpand(not table)
+                slider.set_halign(Gtk.Align.FILL if table else Gtk.Align.CENTER)
+                slider.set_size_request(42 if table else 24,-1 if table else 96)
+                meter.vertical=not table
+                meter.set_hexpand(table)
+                meter.set_vexpand(not table)
+                meter.set_size_request(48 if table else 11,7 if table else 96)
+                number.set_size_request(41,-1)
+                if table:
+                    self.actions.remove(button)
+                    pair.prepend(button)
+                    section.remove(number)
+                    pair.append(number)
+                    pair.remove(meter)
+                    section.append(meter)
+                elif button.get_parent() is pair:
+                    pair.remove(button)
+                    if field=='monitor_volume':
+                        self.actions.prepend(button)
+                    else:
+                        self.actions.append(button)
+                    section.remove(meter)
+                    pair.append(meter)
+                    pair.remove(number)
+                    section.append(number)
+                meter.queue_draw()
+
+        def route_icons(self,*_):
+            for btn,icon,channel in [(self.monitor_button,'audio-headphones-symbolic','Monitor'),
+                                     (self.stream_button,'network-transmit-symbolic','Stream')]:
+                enabled=btn.get_active()
+                image=icon if enabled or not self.in_table else 'list-add-symbolic'
+                btn.get_child().set_from_icon_name(image)
+                btn.set_tooltip_text(('Silenciar ' if enabled else 'Ativar ')+channel+' neste canal')
+
+        def drop_position(self,x,y):
+            return (y,self.get_height()) if self.in_table else (x,self.get_width())
 
         def may_start_channel_drag(self, x, y):
             """Reject drags that start on app icons or interactive controls.
@@ -650,13 +702,13 @@ def start_gui():
 
         def on_drag_enter(self, _target, x, _y):
             self.add_css_class('bam-drop-ready')
-            self.window.preview_card_hover(self.key, x, self.get_width())
+            self.window.preview_card_hover(self.key,*self.drop_position(x,_y))
             return Gdk.DragAction.MOVE
 
         def on_drag_motion(self, _target, x, _y):
             # GTK receives this while the pointer moves, BEFORE mouse release.
             # Only rearrange Gtk.Box children; never call PipeWire or disk.
-            self.window.preview_card_hover(self.key, x, self.get_width())
+            self.window.preview_card_hover(self.key,*self.drop_position(x,_y))
             return Gdk.DragAction.MOVE
 
         def on_drag_leave(self, _target):
@@ -665,7 +717,7 @@ def start_gui():
         def on_drop(self, _target, value, x, _y):
             self.remove_css_class('bam-drop-ready')
             self.window.trace_dnd('card-drop', channel=self.key, payload=repr(value))
-            return self.window.handle_card_drop(value, self.key, x, self.get_width())
+            return self.window.handle_card_drop(value,self.key,*self.drop_position(x,_y))
 
         def update_input_peak(self, peak):
             if peak == self.input_peak:
@@ -722,6 +774,12 @@ def start_gui():
                     self.last_nonzero[key] = val
                 self.values[key].set_text(f'{val}%')
                 self.pending.add(key)
+            if 'monitor_volume' in patch:
+                self.suppress=True
+                try:
+                    set_active_if_changed(self.monitor_button,patch['monitor_volume']>0)
+                finally:
+                    self.suppress=False
             self.gain_fence.edit(patch)
             self.update_gain_meters()
             self.queue(patch)
@@ -792,24 +850,24 @@ def start_gui():
             try:
                 name = str(channel.get('name') or self.key)
                 set_text_if_changed(self.name, name)
-                hint = (' | Sink bam_chat ainda não carregado: entre novamente na sessão de áudio'
+                hint = (' | Saída virtual indisponível: aguarde a recuperação do controlador'
                         if channel.get('status') == 'awaiting_sink' else '')
                 set_tooltip_if_changed(self.name, 'Nome do canal: ' + name + hint)
                 apps = channel_apps(channel)
                 if apps != self.displayed_apps:
                     clear_box(self.apps_row)
-                    for app_key in apps:
+                    for n,app_key in enumerate(apps):
                         icon = icon_for_app(app_key)
                         item = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
                         item.add_css_class('bam-channel-app-icon')
                         # A slightly larger *hit area*, with the same discreet
                         # 15px icon, makes precise mouse dragging practical.
-                        item.set_size_request(26, 24)
+                        item.set_size_request(21, 20)
                         item.set_tooltip_text('Aplicativo associado: ' + app_key)
                         item.append(icon)
                         item.set_tooltip_text('Arraste ' + app_key + ' para outro canal')
                         make_drag_source(item, 'app', app_key)
-                        self.apps_row.append(item)
+                        self.apps_row.attach(item,n%4,n//4,1,1)
                     self.displayed_apps = apps
                 set_class_if_changed(self, 'bam-channel-staged',
                                      not channel.get('enabled', True) or
@@ -840,14 +898,48 @@ def start_gui():
 
         def show_settings(self, *_):
             dialog = Gtk.Dialog(title='Canal: ' + self.name.get_text(), transient_for=self.window, modal=True)
+            dialog.add_css_class('bam-channel-dialog')
             dialog.add_button('Fechar', Gtk.ResponseType.CLOSE)
-            box = dialog.get_content_area()
-            box.set_spacing(12)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroll.set_propagate_natural_width(True)
+            scroll.set_propagate_natural_height(True)
+            scroll.set_max_content_width(620)
+            scroll.set_max_content_height(510)
+            scroll.set_vexpand(True)
+            dialog.get_content_area().append(scroll)
+            box = vbox(12)
+            scroll.set_child(box)
             box.set_margin_start(18)
             box.set_margin_end(18)
             box.set_margin_top(16)
             box.set_margin_bottom(14)
-            box.append(label('NOME PERSONALIZADO DO CANAL', 'bam-popover-title'))
+            order=hbox(8)
+            order.append(label('Posição'))
+            positions=Gtk.DropDown.new_from_strings([str(i+1) for i in range(len(self.window.channel_order))])
+            positions.set_selected(self.window.channel_order.index(self.key))
+            order.append(positions)
+            change=Gtk.Button(label='Mover canal')
+            change.connect('clicked',lambda *_:self.window.set_position(self.key,positions.get_selected(),dialog))
+            order.append(change)
+            box.append(order)
+            colors=hbox()
+            colors.append(label('Cor do canal'))
+            chip=swatch(appearance['colors'].get(self.key,visual.palette(appearance)[2]))
+            def change_color(value):
+                updated=dict(appearance['colors'])
+                if value:
+                    updated[self.key]=value
+                else:
+                    updated.pop(self.key,None)
+                    chip.set_rgba(rgba(visual.palette(appearance)[2]))
+                self.window.commit_visual(dict(appearance,colors=updated))
+            chip.connect('color-set',lambda b:change_color(hex_color(b)))
+            colors.append(chip)
+            reset=Gtk.Button(label='Usar cor do perfil')
+            reset.connect('clicked',lambda *_:change_color(None))
+            colors.append(reset)
+            box.append(colors)
             box.append(label('SAÍDA VIRTUAL DO CARTÃO', 'bam-popover-desc'))
             # A card label never determines its physical/virtual endpoint.
             # These nine ids are transport identities retained since v0.9.33.
@@ -913,7 +1005,14 @@ def start_gui():
                 item.append(icon_for_app(member))
                 member_state = self.window.discovered.get(member, {})
                 subtitle = ' · com áudio' if member_state.get('active_audio') else (' · aberto' if member_state.get('running') else ' · salvo')
-                item.append(label(member + subtitle, 'bam-popover-desc'))
+                app_caption=label(member+subtitle,'bam-popover-desc')
+                app_caption.set_ellipsize(Pango.EllipsizeMode.END)
+                app_caption.set_hexpand(True)
+                app_caption.set_tooltip_text(member+subtitle)
+                item.append(app_caption)
+                choose=Gtk.Button(label='Ícone…')
+                choose.connect('clicked',lambda _,key=member:self.window.choose_icon(key,dialog))
+                item.append(choose)
                 remove_member = Gtk.Button(label='Remover')
                 remove_member.add_css_class('bam-small-button')
                 remove_member.connect('clicked', lambda _btn, a=member: self.window.request_remove_app(self.key, a, dialog))
@@ -938,12 +1037,11 @@ def start_gui():
 
     class MixerWindow(Gtk.ApplicationWindow):
         def __init__(self, app):
-            super().__init__(application=app, title=('BAM Mixer — teste 0.9.38'
+            super().__init__(application=app, title=('BAM Mixer — prévia 0.9.39'
                            if os.environ.get('BAM_UI_PREVIEW') == '1' else 'BAM Mixer'))
             self.add_css_class('bam-window')
+            self.set_title('BAM Mixer')
             self.set_default_size(WINDOW_WIDTH, WINDOW_HEIGHT)
-            # Minimum does not force four cards; horizontal/vertical scrolling
-            # keeps all inputs accessible in smaller windows.
             self.set_size_request(MIN_WIDTH, MIN_HEIGHT)
             self.set_resizable(True)
             self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bam-ui-status')
@@ -971,7 +1069,6 @@ def start_gui():
             self._drag_pending_order = None
             self._drag_reorder_timer = None
             self.discovery_signature = None
-            self.apps_shelf_signature = None
             self.discovered = {}
             self.app_picker = None
             self.app_picker_event_timer = None
@@ -1048,7 +1145,9 @@ def start_gui():
             self.set_child(root)
             top = hbox(10)
             top.add_css_class('bam-top')
-            mark = label('B', 'bam-mark', xalign=.5)
+            self.set_icon_name(APP_ID)
+            mark = Gtk.Image.new_from_file(str(Path(__file__).resolve().parents[1]/'bam.png'))
+            mark.set_pixel_size(30)
             mark.set_size_request(30, 30)
             top.append(mark)
             title = vbox(0)
@@ -1056,99 +1155,102 @@ def start_gui():
             title.append(label('BAM MIXER', 'bam-title'))
             title.append(label('v' + VERSION + '  ·  MIXER DE ÁUDIO', 'bam-version'))
             top.append(title)
-            # Strip dimensions remain fixed; only the visible input area resizes.
             self.connection = label('CONECTANDO…', 'bam-offline')
             top.append(self.connection)
+            customize=Gtk.Button(label='Aparência')
+            customize.add_css_class('bam-small-button')
+            customize.connect('clicked',self.edit_visual)
+            top.append(customize)
+            self.style_provider=Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(self.get_display(),self.style_provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
+            self.style_provider.load_from_data(visual.stylesheet(appearance).encode())
             update = icon_button('view-refresh-symbolic', 'Atualizar canais')
             update.connect('clicked', lambda *_: (self.refresh(),
                                                  self.request_app_picker_discovery()))
             top.append(update)
             root.append(top)
 
-            # Inputs occupy the full available window, as a real mixer strip.
-            # Existing card widgets retain their identity during resize/DnD.
-            workspace = vbox(0)
-            workspace.set_halign(Gtk.Align.FILL)
-            workspace.set_hexpand(True)
-            workspace.set_vexpand(True)
-            # Small windows scroll INPUTS vertically; masters are always visible.
-            main_scroll = Gtk.ScrolledWindow()
-            main_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-            main_scroll.set_hexpand(True)
-            main_scroll.set_vexpand(True)
-            main_scroll.set_child(workspace)
-            root.append(main_scroll)
-
-            stage = vbox(3)
-            self.stage = stage
+            self.table=self.preferences.get('view')=='table'
+            self.page=0
+            self.cols=1
+            self.page_keys=[]
+            self.entry_dialog=None
+            self.entry_readers={}
+            self.viewport_size=None
+            stage=vbox(6)
+            self.stage=stage
             stage.add_css_class('bam-stage')
-            stage.set_halign(Gtk.Align.FILL)
-            stage.set_hexpand(True)
-            stage.set_vexpand(False)
-            workspace.append(stage)
-            head = hbox(6)
-            head.append(label('INPUTS', 'bam-section-title'))
-            self.channel_count = label('—', 'bam-subtle')
+            stage.set_vexpand(True)
+            root.append(stage)
+            head=hbox(6)
+            stage.append(head)
+            self.tabs=[]
+            group=hbox(0)
+            group.add_css_class('linked')
+            for is_table,title_text in [(False,'Cartões'),(True,'Roteamento')]:
+                tab=Gtk.ToggleButton(label=title_text)
+                tab.add_css_class('bam-filter')
+                if self.tabs: tab.set_group(self.tabs[0])
+                tab.set_active(self.table==is_table)
+                self.tabs.append(tab)
+                group.append(tab)
+            for index,tab in enumerate(self.tabs):
+                tab.connect('toggled',self.switch_view,bool(index))
+            head.append(group)
+            self.channel_count=label('','bam-subtle')
             self.channel_count.set_hexpand(True)
             head.append(self.channel_count)
-            # Compact, optional tray: running and remembered apps can be
-            # dragged straight onto a channel. No status text or fake meters.
-            self.apps_toggle = Gtk.ToggleButton(label='APLICATIVOS ▾')
-            self.apps_toggle.add_css_class('bam-filter')
-            self.apps_toggle.set_tooltip_text('Mostrar aplicativos detectados e salvos para arrastar até um canal')
-            head.append(self.apps_toggle)
-            stage.append(head)
-            self.apps_revealer = Gtk.Revealer()
-            self.apps_revealer.set_reveal_child(False)
-            self.apps_toggle.connect('toggled', lambda button:
-                                     self.apps_revealer.set_reveal_child(button.get_active()))
-            apps_scroll = Gtk.ScrolledWindow()
-            apps_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-            apps_scroll.set_min_content_height(43)
-            apps_scroll.set_hexpand(True)
-            self.apps_shelf = hbox(5)
-            self.apps_shelf.add_css_class('bam-app-shelf')
-            apps_scroll.set_child(self.apps_shelf)
-            self.apps_revealer.set_child(apps_scroll)
-            stage.append(self.apps_revealer)
-
-            # Constant-size strips, horizontal overflow only within INPUTS.
-            self.strips_box = hbox(10)
-            self.strips_box.set_hexpand(False)
-            self.strips_box.set_vexpand(False)
-            self.strips_box.set_halign(Gtk.Align.START)
+            self.back=icon_button('go-previous-symbolic','Página anterior')
+            self.forward=icon_button('go-next-symbolic','Próxima página')
+            self.page_label=label('','bam-section-title',xalign=.5)
+            self.back.connect('clicked',lambda *_:self.step_page(-1))
+            self.forward.connect('clicked',lambda *_:self.step_page(1))
+            for w in (self.back,self.page_label,self.forward):
+                w.set_visible(False)
+                head.append(w)
+            inputs=Gtk.Button(label='Entradas')
+            inputs.set_tooltip_text('Medir e ajustar os microfones sem alterar a entrada padrão')
+            inputs.add_css_class('bam-small-button')
+            inputs.connect('clicked',self.show_inputs)
+            head.append(inputs)
+            self.matrix_titles=hbox(8)
+            self.matrix_titles.add_css_class('matrix-titles')
+            self.input_title=label('CANAIS  /  APPS','bam-section-title')
+            self.matrix_titles.append(self.input_title)
+            mix=hbox(14)
+            mix.set_homogeneous(True)
+            mix.set_hexpand(True)
+            for text in ('MONITOR','STREAM  ·  OBS'):
+                mix.append(label(text,'bam-section-title',xalign=.5))
+            self.matrix_titles.append(mix)
+            link=Gtk.Image.new_from_icon_name('insert-link-symbolic')
+            link.set_size_request(34,-1)
+            link.set_tooltip_text('Vínculo proporcional')
+            self.matrix_titles.append(link)
+            stage.append(self.matrix_titles)
+            self.matrix_titles.set_visible(self.table)
+            self.strips_box=Gtk.Grid()
+            self.strips_box.set_column_homogeneous(True)
+            self.strips_box.set_row_homogeneous(True)
+            self.strips_box.set_column_spacing(8)
+            self.strips_box.set_row_spacing(6)
+            self.strips_box.set_hexpand(True)
             self.strips_box.set_valign(Gtk.Align.START)
-            # Accept release in gaps as well as over cards, using the latest
-            # live preview order instead of unexpectedly cancelling the drag.
-            strip_target = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-            strip_target.connect('drop', self.on_strip_drop)
-            self.strips_box.add_controller(strip_target)
-            self.strip_scroller = Gtk.ScrolledWindow()
-            self.strip_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-            self.strip_scroller.set_propagate_natural_width(False)
-            self.strip_scroller.set_propagate_natural_height(True)
-            self.strip_scroller.set_hexpand(True)
-            self.strip_scroller.set_vexpand(False)
-            self.strip_scroller.add_css_class('bam-strip-scroll')
-            self.strip_scroller.set_child(self.strips_box)
-            stage.append(self.strip_scroller)
-
-            self.add_button = Gtk.MenuButton()
-            self.add_button.add_css_class('bam-add-card')
-            self.add_button.set_size_request(CARD_WIDTH, CARD_HEIGHT)
-            self.add_button.set_hexpand(False)
-            self.add_button.set_vexpand(False)
-            self.add_button.set_valign(Gtk.Align.START)
-            self.add_button.set_halign(Gtk.Align.START)
-            add_contents = vbox(11)
-            add_contents.set_halign(Gtk.Align.CENTER)
-            add_contents.set_valign(Gtk.Align.CENTER)
-            add_contents.append(label('＋', 'bam-add-plus', xalign=.5))
-            add_contents.append(label('ADICIONAR CANAL', 'bam-add-title', xalign=.5))
-            self.add_counter = label('Até 9 canais personalizados', 'bam-add-hint', xalign=.5)
-            add_contents.append(self.add_counter)
-            self.add_button.set_child(add_contents)
-            self.add_button.set_tooltip_text('Adicionar uma entrada de áudio ao mixer')
+            self.strips_box.set_halign(Gtk.Align.FILL)
+            target=Gtk.DropTarget.new(GObject.TYPE_STRING,Gdk.DragAction.MOVE)
+            target.connect('drop',self.on_strip_drop)
+            self.strips_box.add_controller(target)
+            self.viewport=Gtk.ScrolledWindow()
+            self.viewport.set_policy(Gtk.PolicyType.EXTERNAL,Gtk.PolicyType.AUTOMATIC)
+            self.viewport.set_vexpand(True)
+            self.viewport.set_hexpand(True)
+            self.viewport.set_child(self.strips_box)
+            stage.append(self.viewport)
+            self.add_button=Gtk.MenuButton()
+            self.add_button.set_label('+ Canal')
+            self.add_button.add_css_class('bam-small-button')
+            head.append(self.add_button)
             pop = Gtk.Popover()
             pop.set_size_request(286, -1)
             popup_content = vbox(9)
@@ -1316,14 +1418,14 @@ def start_gui():
             self.feedback.set_ellipsize(Pango.EllipsizeMode.END)
             foot.append(self.feedback)
             self.meter_footer = label('Medidores: verificando…', 'bam-subtle')
+            self.meter_footer.set_ellipsize(Pango.EllipsizeMode.END)
+            self.meter_footer.set_max_width_chars(40)
             foot.append(self.meter_footer)
             # Footer and OUTPUTS remain visible while INPUTS scrolls.
             root.append(foot)
 
             self._workspace_width = None
             self._card_layout_signature = None
-            self.connect('notify::width', self.on_workspace_width)
-            self.connect('notify::height', self.on_workspace_width)
             GLib.idle_add(self.update_workspace_width)
             self.work(bam_output_devices.selected_microphone, self.refresh_microphone_display)
 
@@ -1345,47 +1447,337 @@ def start_gui():
             self.meter_tick = self.add_tick_callback(self.on_meter_frame)
             # Layout changes do not send any audio commands.
 
-        def on_workspace_width(self, *_):
-            # Window allocation signal: do not rebuild channel widgets or
-            # touch the audio engine during resize/maximize.
-            self.update_workspace_width()
+        def commit_visual(self, data):
+            data=visual.normalize(data)
+            try:
+                visual.save(data)
+            except OSError as exc:
+                self.notice('Falha ao salvar aparência: '+str(exc),error=True)
+                return False
+            appearance.update(data)
+            self.style_provider.load_from_data(visual.stylesheet(data).encode())
+            self.update_workspace_width(force=True)
+            return True
 
-        def update_workspace_width(self, force=False):
-            width = available_workspace_width(self.get_width())
-            if width is None:
+        def choose_icon(self,key,parent):
+            dialog=Gtk.Dialog(title='Ícone de '+key,transient_for=parent,modal=True)
+            dialog.add_button('Cancelar',Gtk.ResponseType.CANCEL)
+            dialog.add_button('Aplicar',Gtk.ResponseType.OK)
+            box=dialog.get_content_area()
+            box.set_spacing(10)
+            apps=sorted(((info.get_name(),info.get_id()) for info in Gio.AppInfo.get_all()
+                         if info.get_id() and info.get_icon()),key=lambda pair:pair[0].casefold())
+            ids=['']+[identifier for _,identifier in apps]
+            select=Gtk.DropDown.new_from_strings(['Automático']+[name[:32]+' · '+ident.removesuffix('.desktop')[:42] for name,ident in apps])
+            select.set_enable_search(True)
+            saved=appearance['icons'].get(key,'')
+            select.set_selected(ids.index(saved) if saved in ids else 0)
+            box.append(select)
+            def finish(d,response):
+                if response==Gtk.ResponseType.OK and select.get_selected()<len(ids):
+                    chosen=ids[select.get_selected()]
+                    new=dict(appearance['icons'])
+                    if chosen:
+                        new[key]=chosen
+                    else:
+                        new.pop(key,None)
+                    if self.commit_visual(dict(appearance,icons=new)):
+                        for card in self.cards.values():
+                            if key in card.displayed_apps and card.key in self.channels:
+                                card.displayed_apps=()
+                                card.sync(self.channels[card.key])
+                        self.refresh()
+                        parent.close()
+                d.destroy()
+            dialog.connect('response',finish)
+            dialog.present()
+
+        def edit_visual(self,*_):
+            dialog=Gtk.Dialog(title='Aparência', transient_for=self, modal=True)
+            dialog.add_button('Cancelar',Gtk.ResponseType.CANCEL)
+            dialog.add_button('Aplicar',Gtk.ResponseType.OK)
+            box=dialog.get_content_area()
+            box.set_spacing(12)
+            for edge in ('top','start','bottom','end'):
+                getattr(box,'set_margin_'+edge)(18)
+            profiles={**visual.THEMES,**appearance['profiles']}
+            names=list(profiles)
+            picker=Gtk.DropDown.new_from_strings(names)
+            picker.set_selected(names.index(appearance['selected']))
+            box.append(label('Perfil de interface'))
+            box.append(picker)
+            fields=[]
+            for title in ('Fundo','Cartões e cabeçalho','Destaque e faders'):
+                row=hbox()
+                heading=label(title)
+                heading.set_hexpand(True)
+                row.append(heading)
+                button=swatch('#000000')
+                fields.append(button)
+                row.append(button)
+                box.append(row)
+            density=Gtk.DropDown.new_from_strings(list(visual.SIZES))
+            box.append(label('Tamanho dos cartões'))
+            box.append(density)
+            entry=Gtk.Entry()
+            entry.set_max_length(36)
+            entry.set_placeholder_text('Nome para salvar um novo perfil')
+            box.append(entry)
+            error=label('')
+            box.append(error)
+            def populate(*_):
+                name=names[picker.get_selected()]
+                values=profiles[name]
+                for field,value in zip(fields,values):
+                    field.set_rgba(rgba(value))
+                density.set_selected(visual.SIZES.index(values[3]))
+                entry.set_text('' if name in visual.THEMES else name)
+                error.set_text('')
+            populate()
+            picker.connect('notify::selected',populate)
+            def finish(d,response):
+                if response==Gtk.ResponseType.OK:
+                    base=names[picker.get_selected()]
+                    values=tuple(hex_color(field) for field in fields)+(visual.SIZES[density.get_selected()],)
+                    name=entry.get_text().strip()
+                    if not name and values!=profiles[base]:
+                        name='Personalizado'
+                        i=2
+                        while name in profiles:
+                            name=f'Personalizado {i}'
+                            i+=1
+                    extra=dict(appearance['profiles'])
+                    if name:
+                        if name in visual.THEMES or (name in extra and name!=base):
+                            error.set_text('Escolha outro nome para o novo perfil.')
+                            return
+                        extra[name]=values
+                    if not self.commit_visual(dict(appearance,selected=name or base,profiles=extra)):
+                        return
+                d.destroy()
+            dialog.connect('response',finish)
+            dialog.present()
+
+        def switch_view(self,button,table):
+            if not button.get_active() or self.table==table:
+                return
+            self.table=table
+            self.page=0
+            self.preferences['view']='table' if table else 'cards'
+            self.persist_preferences()
+            self.matrix_titles.set_visible(table)
+            self.update_workspace_width(True)
+
+        def step_page(self,delta):
+            if not self.drag_active():
+                self.page+=delta
+                self.update_workspace_width(True)
+
+        def place_cards(self, order):
+            # Changing GridLayoutChild coordinates preserves the live GDK source.
+            grid=self.strips_box
+            layout_manager=grid.get_layout_manager()
+            for index,key in enumerate(order):
+                card=self.cards.get(key)
+                if card is None or card.get_parent() is not grid:
+                    continue
+                child=layout_manager.get_layout_child(card)
+                col,row=index%self.cols,index//self.cols
+                if child.get_property('column')!=col:
+                    child.set_property('column',col)
+                if child.get_property('row')!=row:
+                    child.set_property('row',row)
+
+        def update_workspace_width(self,force=False):
+            if self.closed or self.drag_active():
                 return False
-            count = len(self.visible_keys) + (1 if len(self.channels) < MAX_CHANNELS else 0)
-            signature = (width, self.get_height(), count)
-            if not force and signature == self._card_layout_signature:
+            width=self.viewport.get_width()
+            height=self.viewport.get_height()
+            if width<1 or height<1:
                 return False
-            if self.drag_active():
+            keys=[k for k in self.visible_keys if k in self.cards]
+            density=visual.palette(appearance)[3]
+            signature=(width,height,tuple(keys),self.table,self.page,density,
+                       tuple(len(self.cards[k].displayed_apps) for k in keys))
+            if not force and signature==self._card_layout_signature:
                 return False
-            self._workspace_width = width
-            self._card_layout_signature = signature
-            card_width = responsive_card_width(self.get_width(), count)
-            card_height = responsive_card_height(self.get_height())
-            compact = output_compact_mode(self.get_width())
-            field_width = 188 if compact else DEVICE_FIELD_WIDTH
-            title_width = 88 if compact else 112
-            meter_width = 86 if compact else 140
-            master_width = 78 if compact else 100
+            self._card_layout_signature=signature
+            self._workspace_width=width
+            compact=width<830
+            self.meter_footer.set_visible(not compact)
+            self.channel_count.set_visible(width>735)
+            self.input_title.set_size_request(184 if compact else min(320,int(width*.26)),-1)
             for title in self.output_title_labels:
-                title.set_size_request(title_width, -1)
-            for field in [*self.device_selectors.values(), self.stream_device_field]:
-                field.set_size_request(field_width, DEVICE_FIELD_HEIGHT)
+                title.set_size_request(82 if compact else 112,-1)
+            for field in [*self.device_selectors.values(),self.stream_device_field]:
+                field.set_size_request(142 if compact else DEVICE_FIELD_WIDTH,DEVICE_FIELD_HEIGHT)
             for caption in self.output_db_labels:
                 caption.set_visible(not compact)
             for meter in self.output_meter_widgets:
-                meter.set_size_request(meter_width, 15)
+                meter.set_size_request(55 if compact else 112,15)
             for slider in self.output_master_scales:
-                slider.set_size_request(master_width, -1)
-            for card in self.cards.values():
-                card.set_size_request(card_width, card_height)
-            self.add_button.set_size_request(card_width, card_height)
-            # The stage and outputs use GTK FILL/hexpand, with no 960px cap.
+                slider.set_size_request(74 if compact else 100,-1)
+            self.add_button.set_sensitive(len(self.channels)<MAX_CHANNELS)
+            min_width={'Compacto':174,'Normal':194,'Amplo':220}[density]
+            min_height=54 if self.table else {'Compacto':256,'Normal':280,'Amplo':310}[density]
+            for key in keys:
+                card=self.cards[key]
+                card.set_visible(True)
+                card.set_size_request(-1,-1)
+                card.set_view(self.table,184 if compact else min(320,int(width*.26)))
+                min_width=max(min_width,card.measure(Gtk.Orientation.HORIZONTAL,-1)[0])
+                min_height=max(min_height,card.measure(Gtk.Orientation.VERTICAL,-1)[0])
+            self.page,total,self.cols,rows,shown=layout.pages(
+                keys,max(1,width-8),max(1,height-5),self.table,min_width,min_height,self.page)
+            self.page_keys=shown
+            self.page_capacity=self.cols*max(1,(height+1)//(min_height+6))
+            for widget in (self.back,self.forward,self.page_label):
+                widget.set_visible(total>1)
+            self.back.set_sensitive(self.page>0)
+            self.forward.set_sensitive(self.page+1<total)
+            self.page_label.set_text(f'{self.page+1} / {total}')
+            target_height=max(min_height,(height-5-6*(rows-1))//rows)
+            target_height=min(72 if self.table else 720,target_height)
+            for key in keys:
+                card=self.cards[key]
+                card.set_visible(key in shown)
+                card.set_size_request(-1,target_height)
+            self.place_cards(shown)
             return False
 
+        def set_position(self,key,position,dialog):
+            if key not in self.channel_order or self.drag_active():
+                return
+            self.channel_order.remove(key)
+            self.channel_order.insert(position,key)
+            self.page=position//max(1,getattr(self,'page_capacity',9))
+            self.preferences['channel_order']=list(self.channel_order)
+            self.persist_preferences()
+            self.visible_keys=visible_channel_keys(self.channel_order,self.channels)
+            self.rendered_page=None
+            self.show_page()
+            dialog.destroy()
+
+        def show_inputs(self,*_):
+            if self.entry_dialog:
+                self.entry_dialog.present()
+                return
+            dlg=Gtk.Dialog(title='Entradas de áudio',transient_for=self,modal=True)
+            self.entry_dialog=dlg
+            dlg.set_default_size(600,390)
+            dlg.add_button('Fechar',Gtk.ResponseType.CLOSE)
+            area=dlg.get_content_area()
+            area.set_spacing(10)
+            for side in ('top','bottom','start','end'):
+                getattr(area,'set_margin_'+side)(16)
+            tip=label('Volume de captura para todos os aplicativos. Os medidores leem o sinal enquanto esta janela estiver aberta.')
+            tip.set_wrap(True)
+            tip.set_max_width_chars(60)
+            area.append(tip)
+            status=label('Consultando entradas…')
+            status.set_ellipsize(Pango.EllipsizeMode.END)
+            area.append(status)
+            scroll=Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+            scroll.set_vexpand(True)
+            listing=vbox(9)
+            scroll.set_child(listing)
+            area.append(scroll)
+
+            def cleanup(*_):
+                if self.entry_dialog is dlg:
+                    self.entry_dialog=None
+                    for reader,meter in self.entry_readers.values():
+                        reader.close()
+                    self.entry_readers.clear()
+                    if not self.closed:
+                        self.work(bam_output_devices.selected_microphone,self.refresh_microphone_display)
+                return False
+
+            def add(name,description,gain):
+                box=vbox(4)
+                box.add_css_class('bam-channel')
+                title=label(description,'bam-app-label')
+                title.set_ellipsize(Pango.EllipsizeMode.END)
+                title.set_tooltip_text(name)
+                box.append(title)
+                line=hbox()
+                icon=Gtk.Image.new_from_icon_name('audio-input-microphone-symbolic')
+                line.append(icon)
+                scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,1)
+                scale.set_draw_value(False)
+                scale.set_hexpand(True)
+                scale.set_value(gain)
+                scale.add_css_class('bam-master-scale')
+                line.append(scale)
+                display=label(f'{gain}%','bam-number')
+                display.set_size_request(48,-1)
+                line.append(display)
+                box.append(line)
+                meter=SegmentedMeter('horizontal')
+                box.append(meter)
+                listing.append(box)
+                reader=bam_microphone_meter.MicrophoneMeter()
+                self.entry_readers[name]=(reader,meter)
+                reader.start()
+                reader.select(name)
+                busy=False
+                pending=None
+                def send():
+                    nonlocal busy,pending
+                    if busy or pending is None or self.closed:
+                        return
+                    value,pending,busy=pending,None,True
+                    self.work(lambda:bam_output_devices.set_capture_gain(name,value),done,realtime=True)
+                def done(result):
+                    nonlocal busy
+                    busy=False
+                    if pending is not None:
+                        send()
+                    elif self.entry_dialog is dlg:
+                        if isinstance(result,Exception):
+                            status.set_text('Falha ao ajustar a entrada. Reabra a janela para atualizar.')
+                            scale.set_sensitive(False)
+                        else:
+                            display.set_text(f'{result}%')
+                            if name==self.active_microphone_name:
+                                self.sync_microphone_volume(name,result)
+                    elif not self.closed:
+                        self.work(bam_output_devices.selected_microphone,self.refresh_microphone_display)
+                    return False
+                def move(widget):
+                    nonlocal pending
+                    pending=round(widget.get_value())
+                    display.set_text(f'{pending}%')
+                    send()
+                scale.connect('value-changed',move)
+            def loaded(result):
+                if self.entry_dialog is not dlg or self.closed:
+                    return False
+                if isinstance(result,Exception):
+                    status.set_text(str(result))
+                elif not result:
+                    status.set_text('Nenhuma entrada física compatível encontrada.')
+                else:
+                    status.set_text('Entradas físicas disponíveis • '+str(len(result)))
+                    for row in result:
+                        add(*row)
+                return False
+            dlg.connect('close-request',cleanup)
+            def close(dialog,*_):
+                cleanup()
+                dialog.destroy()
+            dlg.connect('response',close)
+            dlg.present()
+            self.work(bam_output_devices.capture_cards,loaded)
+
         def on_meter_frame(self, _widget, _clock):
+            size=(self.viewport.get_width(),self.viewport.get_height())
+            if size!=self.viewport_size and not self.drag_active():
+                self.viewport_size=size
+                self.update_workspace_width()
+            for reader,meter in self.entry_readers.values():
+                meter.set_peak(reader.snapshot())
             return self.update_meters()
 
         def update_meters(self):
@@ -1876,7 +2268,6 @@ def start_gui():
             set_class_if_changed(self.connection, 'bam-offline', service != 'active')
             if status.get('audio_error'):
                 self.notice('Atenção: ' + str(status['audio_error'])[:220], error=True)
-            set_text_if_changed(self.add_counter, f"{len(status.get('channels', []))}/9 canais criados")
             channels = ordered_channels(status.get('channels', []))
             self.authoritative_channels = {c['app']: c for c in channels}
             # Retire preview only after the API acknowledged the saved
@@ -1903,8 +2294,7 @@ def start_gui():
             # Always restore the user-defined order, never sort by online/
             # offline status and never reset order during a poll.
             self.channel_order = reconcile_order(
-                self.preferences.get('channel_order', []),
-                [*self.channel_order, *(entry['app'] for entry in channels)])
+                self.preferences.get('channel_order', []),list(self.channels))
             for entry in channels:
                 key = entry['app']
                 if key not in self.cards:
@@ -1917,35 +2307,9 @@ def start_gui():
             self.visible_keys = visible_channel_keys(self.channel_order, self.channels)
             self.show_page()
             self.update_workspace_width()
-            self.refresh_app_shelf()
             self.refresh_app_picker()
             self.refresh_discovery()
             return False
-
-        def refresh_app_shelf(self):
-            if self.drag_active():
-                self.deferred_catalog = True
-                return
-            entries = tuple(sorted(
-                ((app, str(info.get('label') or app))
-                 for app, info in self.discovered.items()
-                 if isinstance(app, str) and isinstance(info, dict)),
-                key=lambda row: (row[1].casefold(), row[0])))[:48]
-            if entries == self.apps_shelf_signature:
-                return
-            self.apps_shelf_signature = entries
-            clear_box(self.apps_shelf)
-            for app, title in entries:
-                chip = hbox(5)
-                chip.add_css_class('bam-app-chip')
-                chip.append(icon_for_app(app))
-                short = label(title[:18], 'bam-subtle')
-                chip.append(short)
-                chip.set_tooltip_text('Arraste ' + title + ' até a saída desejada')
-                make_drag_source(chip, 'app', app)
-                self.apps_shelf.append(chip)
-            if not entries:
-                self.apps_shelf.append(label('Abra um aplicativo ou use o seletor de canais.', 'bam-subtle'))
 
         def trace_dnd(self, event, **data):
             """Opt-in actionable diagnostics for Bazzite, never disk logging."""
@@ -1983,7 +2347,6 @@ def start_gui():
             self.update_workspace_width(force=True)
             if self.deferred_catalog:
                 self.deferred_catalog = False
-                self.refresh_app_shelf()
                 self.refresh_app_picker()
             return False
 
@@ -2012,32 +2375,8 @@ def start_gui():
             self._drag_pending_order = None
             return False
 
-        def _move_dragged_card(self, order):
-            """Single GTK4 layout operation: neighboring cards shift immediately.
-
-            Do NOT clear/reappend the strip during a drag: reparenting would
-            destroy its live source and interrupt user input/real-time meters.
-            """
-            source = self.channel_drag.source
-            if source is None:
-                return
-            moving = self.cards.get(source)
-            if moving is None or moving.get_parent() is not self.strips_box:
-                return
-            keys = [key for key in order if key in self.visible_keys
-                    and key in self.cards and self.cards[key].get_parent() is self.strips_box]
-            if source not in keys:
-                return
-            index = keys.index(source)
-            sibling = self.cards[keys[index - 1]] if index else None
-            # Rapid hover can request the same layout dozens of times.
-            # A redundant GTK reorder during an active Wayland drag may
-            # invalidate/drop the gesture and produce transient GDK warnings.
-            if moving.get_prev_sibling() is sibling:
-                return
-            # reorder_child_after moves within the same parent (no child
-            # unparent/recreation), preserving scales and audio meters.
-            self.strips_box.reorder_child_after(moving, sibling)
+        def _move_dragged_card(self,order):
+            self.place_cards([k for k in order if k in self.page_keys])
 
         def _commit_card_drag(self):
             if self._drag_reorder_timer is not None:
@@ -2076,21 +2415,8 @@ def start_gui():
                 self._restore_card_order(order)
             self.schedule_post_drag_refresh()
 
-        def _restore_card_order(self, order):
-            # The source was still in place when the DnD was cancelled; move
-            # it to the exact original position with a single GTK operation.
-            # During end(), the model has already cleared its source.
-            # Reorder all cards only on cancel, not on every hover/meter tick.
-            previous = None
-            for key in order:
-                card = self.cards.get(key)
-                if card is not None and card.get_parent() is self.strips_box:
-                    if card.get_prev_sibling() is not previous:
-                        self.strips_box.reorder_child_after(card, previous)
-                    previous = card
-            if self.add_button.get_parent() is self.strips_box:
-                if self.add_button.get_prev_sibling() is not previous:
-                    self.strips_box.reorder_child_after(self.add_button, previous)
+        def _restore_card_order(self,order):
+            self.place_cards([k for k in order if k in self.page_keys])
 
         def on_strip_drop(self, _target, text, x, y):
             payload = parse_payload(text)
@@ -2314,8 +2640,10 @@ def start_gui():
                         # A different edit may have changed ownership again.
                         self.transfer_audit_tokens.pop(member, None)
                         return False
-                    observed = channel.get('observed_streams', 0)
-                    routed = channel.get('routed_streams', 0)
+                    details = channel.get('route_details', {}).get(member, {})
+                    observed = details.get('observed', channel.get('observed_streams', 0))
+                    routed = details.get('routed', channel.get('routed_streams', 0))
+                    intercepted = details.get('easyeffects', 0)
                     self.trace_dnd('app-route-check', app=member,
                                    destination=destination, attempt=attempt,
                                    streams=observed, routed=routed)
@@ -2340,8 +2668,11 @@ def start_gui():
                     # card; do not visually revert an accepted API write.
                     # The next route check or explicit refresh can retry audio.
                     if observed and routed < observed:
-                        self.notice('Associação salva, mas o áudio ainda não chegou ao novo canal. '
-                                    'Consulte o diagnóstico de roteamento.', error=True)
+                        if intercepted:
+                            self.notice('EasyEffects está capturando este app. Exclua-o do processamento de saída e refaça a associação.', error=True)
+                        else:
+                            self.notice('Associação salva, mas o áudio ainda não chegou ao novo canal. '
+                                        'Consulte o diagnóstico de roteamento.', error=True)
                     elif isinstance(result, Exception):
                         self.notice('Não foi possível confirmar a rota de áudio. '
                                     'Consulte o diagnóstico de roteamento.', error=True)
@@ -2359,7 +2690,7 @@ def start_gui():
             self.discovery_signature = fingerprint
             clear_box(self.new_list)
             if len(self.channels) >= MAX_CHANNELS:
-                self.new_list.append(label('Oito saídas existentes. Remova uma antes de criar outra.', 'bam-popover-desc'))
+                self.new_list.append(label('Nove saídas existentes. Remova uma antes de criar outra.', 'bam-popover-desc'))
                 return
             create = Gtk.Button(label='+ Criar saída vazia…')
             create.add_css_class('bam-small-button')
@@ -2492,7 +2823,13 @@ def start_gui():
             query = picker['search'].get_text()
             rows = app_picker_model.candidate_rows(
                 self.discovered, self.channels, picker['channel'], query)
-            signature = (picker['channel'], rows)
+            if picker.get('query')!=query:
+                picker['page']=0
+                picker['query']=query
+            size=picker['limit']
+            total=max(1,(len(rows)+size-1)//size)
+            page=picker['page']=min(max(0,picker['page']),total-1)
+            signature = (picker['channel'],rows,page,size)
             if signature == picker.get('signature') and not force:
                 return
             picker['signature'] = signature
@@ -2506,13 +2843,19 @@ def start_gui():
                     'Nenhum aplicativo corresponde à busca.' if query.strip()
                     else 'Nenhum aplicativo detectado. Abra um programa para adicioná-lo.',
                     'bam-popover-desc'))
-            for app, title, activity, origin in rows:
+            picker['prev'].set_sensitive(page>0)
+            picker['next'].set_sensitive(page+1<total)
+            picker['pages'].set_text(f'{page+1} / {total}')
+            for app, title, activity, origin in rows[page*size:(page+1)*size]:
                 line = hbox(8)
                 line.append(icon_for_app(app))
                 names = vbox(2)
                 names.set_hexpand(True)
-                names.append(label(title[:50], 'bam-app-label'))
-                names.append(label(activity + (' · ' + origin if origin else ''), 'bam-app-id'))
+                for text,style in ((title,'bam-app-label'),(activity+(' · '+origin if origin else ''),'bam-app-id')):
+                    caption=label(text,style)
+                    caption.set_ellipsize(Pango.EllipsizeMode.END)
+                    caption.set_tooltip_text(text)
+                    names.append(caption)
                 line.append(names)
                 button = Gtk.Button(label='Mover' if origin else 'Associar')
                 button.add_css_class('bam-small-button')
@@ -2522,7 +2865,7 @@ def start_gui():
                 def selected(_button, key=app, dest=destination,
                              dialog=dialog, owner=owner):
                     dialog.response(Gtk.ResponseType.CLOSE)
-                    owner.destroy()
+                    if owner is not None: owner.destroy()
                     self.request_app_transfer(key, dest)
                 button.connect('clicked', selected)
                 line.append(button)
@@ -2568,7 +2911,6 @@ def start_gui():
                         self.deferred_catalog = True
                     else:
                         self.refresh_app_picker()
-                        self.refresh_app_shelf()
                 if self.app_picker_dirty:
                     self.app_picker_dirty=False
                     self.request_app_picker_discovery()
@@ -2600,14 +2942,19 @@ def start_gui():
             if self.app_picker is not None:
                 self.app_picker['dialog'].present()
                 return
-            dialog=Gtk.Dialog(title='Aplicativos → saída',transient_for=self,modal=True)
+            dialog=Gtk.Dialog(title='Aplicativos do canal',transient_for=owner or self,modal=True)
+            dialog.set_default_size(740,570)
+            dialog.set_resizable(True)
+            dialog.add_css_class('bam-channel-dialog')
             dialog.add_button('Fechar',Gtk.ResponseType.CLOSE)
             area=dialog.get_content_area()
             area.set_spacing(9)
             for side in ('start','end','top','bottom'):
                 getattr(area,'set_margin_'+side)(16)
             target=self.channels.get(channel,{}).get('name',channel)
-            area.append(label('SAÍDA: '+target,'bam-popover-title'))
+            heading=label(target,'bam-popover-title')
+            heading.set_ellipsize(Pango.EllipsizeMode.END)
+            area.append(heading)
             description=label('Busque aplicativos abertos ou salvos. Se um programa estiver em '
                 'outra saída, Mover transfere sua associação para este canal.',
                 'bam-dialog-copy')
@@ -2619,10 +2966,18 @@ def start_gui():
             search.add_css_class('bam-input')
             area.append(search)
             count=label('Consultando aplicativos…','bam-subtle')
-            area.append(count)
+            controls=hbox(6)
+            count.set_hexpand(True)
+            controls.append(count)
+            prev=icon_button('go-previous-symbolic','Aplicativos anteriores')
+            nxt=icon_button('go-next-symbolic','Próximos aplicativos')
+            pages=label('','bam-popover-desc')
+            for widget in (prev,pages,nxt):
+                controls.append(widget)
+            area.append(controls)
             scroll=Gtk.ScrolledWindow()
             scroll.set_min_content_height(160)
-            scroll.set_max_content_height(350)
+            scroll.set_vexpand(True)
             scroll.set_min_content_width(390)
             scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
             listing=vbox(5)
@@ -2630,8 +2985,26 @@ def start_gui():
             area.append(scroll)
             context={'dialog':dialog,'channel':channel,'owner':owner,
                      'search':search,'listing':listing,'scroll':scroll,
-                     'count':count,'signature':None}
+                     'count':count,'signature':None,'page':0,'limit':6,
+                     'prev':prev,'next':nxt,'pages':pages}
             self.app_picker=context
+            def turn(_button,step):
+                context['page']+=step
+                self.refresh_app_picker()
+            prev.connect('clicked',turn,-1)
+            nxt.connect('clicked',turn,1)
+            def fit(_widget,_clock):
+                if self.app_picker is not context:
+                    return False
+                height=scroll.get_height()
+                if height>0:
+                    limit=max(1,(height+4)//51)
+                    if limit!=context['limit']:
+                        context['page']=context['page']*context['limit']//limit
+                        context['limit']=limit
+                        self.refresh_app_picker()
+                return True
+            scroll.add_tick_callback(fit)
             search.connect('search-changed',lambda *_:self.refresh_app_picker())
             def cleanup(*_):
                 if self.app_picker is context:
@@ -2720,22 +3093,17 @@ def start_gui():
                 # Layout updates are handled once after drag-end.
                 return
             self.rendered_page = signature
-            # Remove widgets from their former parents before re-adding.
-            # All nine channels can be reached by the horizontal scrollbar.
-            clear_box(self.strips_box)
-            for key in keys:
-                card = self.cards.get(key)
-                if card is None:
-                    continue
-                parent = card.get_parent()
-                if parent is not None:
-                    parent.remove(card)
-                self.strips_box.append(card)
-            if len(self.channels) < MAX_CHANNELS:
-                self.strips_box.append(self.add_button)
+            for n,key in enumerate(keys):
+                card=self.cards.get(key)
+                if card is not None and card.get_parent() is None:
+                    self.strips_box.attach(card,0,n,1,1)
+            self.update_workspace_width(True)
 
         def on_close(self, *_):
             self.closed = True
+            for reader,meter in self.entry_readers.values():
+                reader.close()
+            self.entry_readers.clear()
             if self.timer is not None:
                 GLib.source_remove(self.timer)
             if self.save_timer is not None:
@@ -2768,6 +3136,7 @@ def start_gui():
             self.audit_pool.shutdown(wait=False, cancel_futures=True)
             self.fader_pool.shutdown(wait=False, cancel_futures=True)
             # Pending user preferences should finish even as GTK exits.
+            Gtk.StyleContext.remove_provider_for_display(self.get_display(),self.style_provider)
             self.settings_pool.shutdown(wait=False, cancel_futures=False)
             return False
 
@@ -2790,6 +3159,25 @@ def start_gui():
                 window = MixerWindow(self)
             window.present()
 
+    if validate_only:
+        # Validate GTK construction before touching the existing installation.
+        class Preview:
+            @staticmethod
+            def get_link_ratio(key):return None
+            @staticmethod
+            def is_linked(key):return False
+        grid=Gtk.Grid()
+        card=ChannelStrip(Preview(),dict(app='demo',name='Canal',apps=['zen','vlc'],
+                          monitor_volume=68,stream_volume=42,stream_enabled=True))
+        grid.attach(card,0,0,1,1)
+        child=grid.get_layout_manager().get_layout_child(card)
+        for mode in (False,True,False):
+            card.set_view(mode,192)
+            child.set_property('row',int(mode))
+            if card.scale['monitor_volume'].get_value()!=68 or card.scale['stream_volume'].get_value()!=42:
+                raise RuntimeError('Falha ao preservar volumes entre visualizações')
+        grid.remove(card)
+        return 0
     return App().run(sys.argv[:1])
 
 

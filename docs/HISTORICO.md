@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Arquitetura](ARQUITETURA.md) · [Diagnóstico](DIAGNOSTICO.md)
 
-## Pacotes posteriores ao código 0.9.38.26 da main
+## Da 0.9.38.26 à integração da 0.9.39
 
 O desenvolvimento do instalador consolidado avançou separadamente do checkout. O mesmo número 0.9.38.26 aparece no histórico de processamento LADSPA offline do GitHub e no instalador que serviu de base aos ajustes de áudio. Não se deve deduzir que os dois artefatos têm os mesmos arquivos.
 
@@ -21,9 +21,11 @@ O desenvolvimento do instalador consolidado avançou separadamente do checkout. 
 - **Pacote 0.9.39** — foram avaliados 14.960 casos do cálculo de layout e simulados controles, troca de abas, reordenação, persistência, instalação, atualização, reversão e roteamento. O ambiente de desenvolvimento tinha GTK 3. A renderização real com GTK 4 e o uso diário da nova interface ainda aguardam confirmação.
 - **Antes da substituição** — o instalador verifica temas e monta um canal nas duas visualizações. Essa verificação não avalia a qualidade sonora nem todos os tamanhos de janela.
 
-### Trabalho em aberto
+### Integração do código no GitHub
 
-Integrar os fontes do pacote ao repositório exige reconciliar o catálogo e o host LADSPA do checkout com o controlador validado. A aplicação de efeitos em tempo real permanece em aberto. O processamento offline registrado abaixo tem escopo próprio.
+A árvore 0.9.39 reúne os controles GTK, o instalador consolidado e as mudanças do motor com as operações de catálogo e presets que já existiam na API. O host LADSPA continua isolado para arquivos WAV. O instalador lê `SHA256SUMS` e cria `VERSION` na pasta instalada a partir de `VERSION.txt`. A compatibilidade do atualizador foi ampliada para reconhecer a 0.9.39.
+
+A suíte inclui recuperação de destinos ausentes sem duplicar módulos, nova tentativa exclusiva da ponte desviada, paginação, persistência, seleção de destino do VLC e isolamento do ganho de captura. O processamento em tempo real e a validação visual no equipamento permanecem em aberto.
 
 ## Origem e versões anteriores
 

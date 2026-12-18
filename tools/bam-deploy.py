@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "0.9.38.14"
+VERSION = "0.9.39"
 BASE = Path(__file__).resolve().parents[1]
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -163,6 +163,7 @@ def stage_app():
     try:
         for name in ("backend", "ui"):
             shutil.copytree(BASE / name, temp / name)
+        shutil.copyfile(BASE / "bam.png", temp / "bam.png")
         (temp / "VERSION").write_text(VERSION + "\n", encoding="utf-8")
         os.rename(temp, APP)  # must be same filesystem, destination absent
     finally:

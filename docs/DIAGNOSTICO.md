@@ -61,7 +61,7 @@ Se as abas não aparecerem, confira a versão instalada e o atalho usado. Se a i
 
 Ao relatar um problema, informe versão, aba, tamanho da janela, escala do GNOME, dispositivo de origem e destino, horário e passos para reproduzir. Revise nomes de usuário, caminhos pessoais e identificadores de dispositivos antes de publicar logs.
 
-## Referência do checkout 0.9.38.26
+## Ferramentas do repositório
 
 Os comandos a seguir pressupõem uma cópia do repositório e devem ser executados a partir da raiz.
 

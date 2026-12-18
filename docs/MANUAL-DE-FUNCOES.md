@@ -54,6 +54,10 @@ Os medidores adicionais leem o sinal em memória enquanto o painel está aberto.
 | `layout.pages` e `MixerWindow.place_cards` | Calculam as páginas e posicionam os controles |
 | `capture_cards` e `set_capture_gain` | Enumeram fontes físicas e ajustam a entrada identificada pelo nome |
 
+## Plugins na árvore integrada
+
+O controlador mantém as operações `plugins_status`, `plugins_folder`, `plugins_add`, `plugins_remove`, `plugins_bypass`, `plugins_save_preset` e `plugins_load_preset`. Para consultar o catálogo, use `python3 tools/bam-plugins.py status` na raiz da cópia do GitHub. O host LADSPA trata arquivos offline e não altera Monitor ou Stream.
+
 ## Referência do código anterior
 
 As seções seguintes preservam a referência técnica iniciada na 0.9.38.10 e ampliada até a 0.9.38.26. Os caminhos, scripts, callbacks e comandos dessas revisões podem diferir do ZIP 0.9.39. Para instalar o pacote, siga o [guia de instalação](INSTALACAO.md).

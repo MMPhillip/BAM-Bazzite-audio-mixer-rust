@@ -184,3 +184,28 @@ def set_microphone_volume(name, percent):
         raise DeviceInventoryError('O microfone principal mudou; atualize o seletor')
     _call(['pactl', 'set-source-volume', name, f'{percent}%'], timeout=4)
     return read_microphone_volume(name)
+
+
+def capture_cards():
+    """Enumerate hardware inputs using the same device names as the passive meter."""
+    from bam_microphone_meter import SOURCE_NAME
+    result=[]
+    for item in list_microphones():
+        name=item['name']
+        if SOURCE_NAME.fullmatch(name) and not name.endswith('.monitor'):
+            try:
+                result.append((name,item['description'],read_microphone_volume(name)))
+            except DeviceInventoryError:
+                continue
+    return result
+
+
+def set_capture_gain(name,percent):
+    from bam_microphone_meter import SOURCE_NAME
+    if type(percent) is not int or not 0<=percent<=100:
+        raise DeviceInventoryError('Volume inválido')
+    if not isinstance(name,str) or not SOURCE_NAME.fullmatch(name) or name.endswith('.monitor'):
+        raise DeviceInventoryError('Entrada inválida')
+    _require_fresh_selection(name,list_microphones())
+    _call(['pactl','set-source-volume',name,f'{percent}%'],timeout=4)
+    return read_microphone_volume(name)

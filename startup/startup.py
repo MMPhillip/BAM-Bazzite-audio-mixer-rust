@@ -19,7 +19,7 @@ import time
 
 SERVICE = 'bam-mixer-v0938.service'
 APP = Path.home() / '.local/share/bam-mixer-v0938'
-VERSION_PATTERN = re.compile(r'0\.9\.38(?:\.\d+)?\Z')
+VERSION_PATTERN = re.compile(r'0\.9\.(?:38(?:\.\d+)?|39)\Z')
 
 
 def runtime_dir():

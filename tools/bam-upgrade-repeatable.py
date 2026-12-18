@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "0.9.38.26"
+VERSION = "0.9.39"
 HOME = Path.home()
 BASE = Path(__file__).resolve().parents[1]
 APP = HOME / ".local/share/bam-mixer-v0938"
@@ -63,7 +63,7 @@ def version_of(root):
     if path.is_symlink() or not path.is_file():
         raise UpgradeError("Arquivo VERSION ausente")
     text = path.read_text(encoding="utf-8").strip()
-    if not text.startswith("0.9.38"):
+    if text != "0.9.39" and not text.startswith("0.9.38"):
         raise UpgradeError("Versão BAM incompatível: " + text)
     return text
 
@@ -104,7 +104,7 @@ def read_head():
     if not isinstance(obj, dict) or obj.get("schema") != 1:
         raise UpgradeError("Schema de histórico inválido")
     ident = obj.get("transaction")
-    if not isinstance(ident, str) or not ident.startswith("0.9.38.") or not ident.replace(".", "").isdigit():
+    if not isinstance(ident, str) or (ident != "0.9.39" and not ident.startswith("0.9.38.")) or not ident.replace(".", "").isdigit():
         raise UpgradeError("Identificador de transação inválido")
     return ident
 
@@ -190,6 +190,8 @@ def perform_upgrade():
             shutil.rmtree(stage / part)
             shutil.copytree(BASE / part, stage / part)
         (stage / "VERSION").write_text(VERSION + "\n", encoding="utf-8")
+        if (BASE / "bam.png").is_file():
+            shutil.copyfile(BASE / "bam.png", stage / "bam.png")
         updated = inventory(stage)
         if updated == old:
             raise UpgradeError("Nenhuma alteração de código detectada")

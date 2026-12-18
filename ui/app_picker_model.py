@@ -50,4 +50,4 @@ def candidate_rows(discovered, channels, destination, query=''):
     rows.sort(key=lambda row:(0 if row[2]=='Reproduzindo áudio' else
                               1 if row[2]=='Aberto' else 2,
                               row[1].casefold(),row[0]))
-    return tuple(rows[:128])
+    return tuple(rows)

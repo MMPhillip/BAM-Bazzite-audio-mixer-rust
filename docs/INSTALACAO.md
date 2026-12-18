@@ -4,17 +4,18 @@
 
 | Material disponível | Procedimento |
 | --- | --- |
+| GitHub com `VERSION.txt` igual a `0.9.39` | Use `bash instalar.sh` na raiz do código extraído. |
 | `BAM-0.9.39.zip` com `instalar.sh` e `app/VERSION` | Siga a seção abaixo. |
 | Checkout com `VERSION.txt` igual a `0.9.38.26` | Consulte os [procedimentos da árvore 0.9.38](#ferramentas-da-arvore-0938). |
 | Instalação anterior a 0.9.38.25 | Preserve seus perfis. A migração direta pelo ZIP 0.9.39 não cobre essa origem. |
 
 ## Pacote 0.9.39
 
-O ZIP foi preparado separadamente. Os comandos desta seção exigem a pasta extraída do pacote. A instalação aceita um sistema novo, as versões 0.9.38.25 até 0.9.38.31 e a reinstalação da própria 0.9.39.
+O [ZIP do GitHub](https://github.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/archive/refs/heads/main.zip) contém os diretórios `backend/` e `ui/` na raiz e inclui os módulos de plugins. O ZIP original usa a subpasta `app/`. Ambos usam os mesmos comandos de instalação. Para incluir os módulos offline em uma instalação 0.9.39 do ZIP original, reinstale pela cópia do GitHub. A instalação aceita um sistema novo, as versões 0.9.38.25 até 0.9.38.31 e a reinstalação da própria 0.9.39.
 
 **Antes de começar**, encerre gravações e transmissões e feche a janela do BAM. A atualização pode interromper o áudio por alguns instantes. Use uma sessão gráfica do GNOME com sua conta normal, sem `sudo`. O instalador usa Python 3, PyGObject, GTK 4, Cairo, systemd de usuário, PipeWire com compatibilidade PulseAudio, `pactl` e `parec` ou `pacat`.
 
-Se tiver o ZIP original, confira `sha256sum BAM-0.9.39.zip` antes de extrair. O SHA-256 desta cópia é
+Se tiver o ZIP original, confira `sha256sum BAM-0.9.39.zip` antes de extrair. O valor abaixo vale exclusivamente para esse arquivo original. Para o código extraído do GitHub, use `sha256sum -c SHA256SUMS`.
 
 ```text
 67284762ff363ae443da0203001a0d72efc51ee739b5dc1d231d11081b61e62c
@@ -23,7 +24,7 @@ Se tiver o ZIP original, confira `sha256sum BAM-0.9.39.zip` antes de extrair. O 
 Abra o terminal na pasta que contém `instalar.sh`. Para consultar os pré-requisitos e os arquivos antigos identificados, use a verificação opcional.
 
 ```bash
-cat app/VERSION
+cat VERSION.txt  # no ZIP original, use cat app/VERSION
 bash instalar.sh --verificar
 ```
 
@@ -55,7 +56,7 @@ Copie os diretórios existentes `~/.config/bam-mixer-v0938/` e `~/.config/bam-ru
 
 ## Ferramentas da árvore 0.9.38
 
-Esta referência conserva os procedimentos anteriores por versão. Alguns tratam do conjunto original de oito canais, antes da inclusão do Chat. Escolha o procedimento da instalação de origem. Evite misturar os mecanismos de atualização e reversão do checkout e do ZIP.
+Esta referência conserva os procedimentos anteriores por versão. Use as instruções antigas somente na [árvore correspondente](https://github.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/tree/ce60a19e1ea5ca66440c6e6b917ba0be72d1c525). Na árvore atual, `instalar-legacy.py --rollback` conserva a reversão da instalação legada 0.9.38. A instalação normal usa o novo `instalar.sh`. Alguns tratam do conjunto original de oito canais, antes da inclusão do Chat. Escolha o procedimento da instalação de origem. Evite misturar os mecanismos de atualização e reversão do checkout e do ZIP.
 
 ### Exportação portátil antes de reinstalar o sistema (v0.9.38.13)
 

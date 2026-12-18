@@ -2,15 +2,18 @@
 
 O BAM permite ouvir um aplicativo nos fones e escolher quanto dele chega ao OBS. Por exemplo, deixe o navegador só no Monitor, envie a música em volume baixo à transmissão e mantenha o chat nos dois destinos. A interface usa Python e GTK 4 sobre PipeWire no Bazzite GNOME.
 
-## Qual versão estou usando?
+## Instalar a versão 0.9.39
 
-| Referência | O que contém |
-| --- | --- |
-| [Código desta árvore](VERSION.txt) · 0.9.38.26 | Ferramentas de desenvolvimento, catálogo de plugins e processamento LADSPA de arquivos WAV. |
-| Pacote 0.9.38.31 | Correção da troca de saída do Monitor. O usuário confirmou que os chiados e travamentos cessaram no equipamento usado. |
-| Pacote 0.9.39 | Mesmo motor da 0.9.38.31, com abas **Cartões** e **Roteamento**, seletor de aplicativos ampliado e controles de entradas físicas. |
+Baixe o [código da branch main](https://github.com/MMPhillip/BAM-Bazzite-audio-mixer-rust/archive/refs/heads/main.zip) e extraia o ZIP. Feche a janela do BAM e abra um terminal na pasta que contém `instalar.sh`. Na sessão gráfica do GNOME, use sua conta normal.
 
-**Esta atualização publica documentação.** Os fontes e o instalador 0.9.39 ainda estão fora desta árvore. Baixar o código de `main` ou rodar o atualizador da 0.9.38.26 não instala a 0.9.39. Quem já tem o ZIP deve seguir o [guia de instalação](docs/INSTALACAO.md).
+```bash
+bash instalar.sh --verificar
+bash instalar.sh
+```
+
+O instalador atende a instalações novas, atualizações da 0.9.38.25 até a 0.9.38.31 e reinstalações da 0.9.39. Consulte [pré-requisitos e restauração](docs/INSTALACAO.md). A troca pode interromper o áudio brevemente.
+
+A [versão integrada](VERSION.txt) reúne a interface 0.9.39, a correção do Monitor validada na 0.9.38.31 e os recursos de desenvolvimento de plugins da 0.9.38.26. O catálogo, os presets e o host LADSPA offline acompanham a instalação pelo GitHub. O processamento de efeitos em tempo real continua em desenvolvimento.
 
 Para identificar a instalação local, execute na sessão do usuário
 

@@ -80,7 +80,7 @@ def unpack_checked(data, dest):
                 if rel in seen:
                     raise BootstrapError("Entrada ZIP duplicada: " + rel)
                 seen.add(rel)
-                if (len(relative) != 1 or relative[0] != "VERSION.txt") and not (
+                if (len(relative) != 1 or relative[0] not in ("VERSION.txt", "bam.png")) and not (
                     len(relative) >= 2 and relative[0] in ("backend", "ui", "tools")
                     and relative[-1].endswith(".py")
                 ):
@@ -101,8 +101,13 @@ def unpack_checked(data, dest):
         if missing:
             raise BootstrapError("Pacote BAM incompleto: " + ", ".join(missing))
         version = (dest / "VERSION.txt").read_text(encoding="utf-8").strip()
-        if not version.startswith("0.9.38.") or not version[7:].isdigit():
+        if version != "0.9.39" and not (version.startswith("0.9.38.") and version[7:].isdigit()):
             raise BootstrapError("Versão inválida no repositório")
+        if version == "0.9.39":
+            extras = {"ui/visual.py", "ui/layout.py", "backend/plugins.py",
+                      "backend/ladspa_host.py", "backend/vlc_direct.py", "bam.png"}
+            if extras - seen:
+                raise BootstrapError("Pacote 0.9.39 incompleto: " + ", ".join(sorted(extras - seen)))
         return version
     except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
         if isinstance(exc, BootstrapError):

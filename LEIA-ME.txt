@@ -1,0 +1,82 @@
+BAM Mixer 0.9.39 · instalação completa para Bazzite GNOME
+
+Na árvore do GitHub, backend/ e ui/ ficam na raiz. O instalador inclui
+o catálogo de plugins e o host LADSPA offline.
+
+Feche a janela do BAM e extraia o ZIP em Downloads. Abra o terminal na
+pasta que contém instalar.sh. Use sua conta normal e execute
+
+    bash instalar.sh
+
+O instalador aceita a instalação existente 0.9.38.25 a 0.9.38.31, a reinstalação da
+0.9.39 e a instalação nova. Requer PipeWire com a compatibilidade
+PulseAudio, pactl, parec ou pacat, Python 3, PyGObject, Cairo e GTK 4.
+Para conferir o ambiente e listar atalhos e backups detectados antes de
+aplicar qualquer troca, use bash instalar.sh --verificar.
+
+O serviço de usuário bam-mixer-v0938.service inicia no login. O áudio
+pode mudar de saída brevemente durante a atualização. Abra BAM Mixer
+pelo menu do GNOME. Se o favorito antigo continuar no painel, remova
+esse favorito e fixe a nova entrada do menu.
+
+Duas formas de trabalhar
+  Cartões exibe os faders verticais. Roteamento coloca os canais à
+  esquerda, com Monitor e Stream em colunas. As duas abas controlam os
+  mesmos nove canais e compartilham as configurações. O BAM salva a aba
+  escolhida. Alternar entre elas não envia comandos ao PipeWire.
+
+  No cabeçalho do canal, + abre os aplicativos. Busque pelo nome ou pelo
+  identificador. Associar adiciona o app, Mover transfere a associação.
+  Também é possível arrastar um ícone entre canais na mesma página.
+  Para remover um app ou editar seu ícone, use o menu do canal.
+
+  Na tabela, + dentro de uma mixagem ativa essa rota. Clique no fone
+  para zerar o Monitor e clique novamente para recuperar o volume.
+  Desligar o envio ao Stream mantém o valor do fader para uso posterior.
+  A corrente vincula os dois volumes proporcionalmente. Os medidores
+  dos canais estimam o nível após o ajuste com base no pico de entrada.
+
+  Arraste o canal pela área livre para reordenar. Entre páginas, escolha
+  a posição pelo menu do canal. As setas aparecem quando o espaço acaba.
+  O botão + Canal fica disponível enquanto houver menos de nove canais.
+  Um novo canal começa inativo. O menu permite ativar, renomear, trocar
+  a saída virtual, ajustar a cor ou excluir um canal sem aplicativos.
+
+Entradas
+  O painel Entradas mostra cartões de captura para fontes físicas ALSA
+  e Bluetooth identificadas como alsa_input ou bluez_input. O ganho de
+  0 a 100% afeta todos os programas que usam a entrada. Não muda a fonte
+  padrão nem cria uma rota de escuta ou transmissão. Para atualizar a
+  lista após conectar outro microfone, feche e reabra Entradas.
+
+  Os medidores adicionais leem áudio em memória enquanto o painel está
+  aberto. Eles não gravam arquivos. A linha MIC PRINCIPAL, no rodapé,
+  mantém seu próprio medidor e seletor padrão do sistema.
+
+Aparência
+  Escolha Estúdio, Clássico, Compacto, Palco, Violeta ou Claro. Edite
+  fundo, cartões, destaque e tamanho dos cartões. Digite um nome novo
+  para guardar uma cópia. Aplicar em um perfil pessoal com o mesmo nome
+  atualiza esse perfil. As cores por canal acompanham cada cartão em
+  todos os perfis. Use o menu do cartão para definir a cor ou restaurar
+  a cor do perfil. Em Aplicativos deste canal, clique em Ícone… para
+  buscar um aplicativo instalado ou voltar ao modo Automático.
+
+Dados e recuperação
+  O aplicativo usa ~/.local/share/bam-mixer-v0938. Preferências visuais
+  ficam em ~/.config/bam-mixer-v0938/appearance.json. Perfis de áudio e
+  preferências anteriores continuam nos diretórios de configuração.
+  A troca arquiva a instalação inteira, os atalhos antigos reconhecidos e
+  os backups incrementais identificados em ~/.local/state/bam-installer/
+  ou na pasta equivalente de XDG_STATE_HOME. Downloads, repositórios,
+  plugins externos e configurações independentes ficam fora da limpeza.
+  O instalador verifica a API, as nove saídas e o Stream Master. Se falhar,
+  tenta restaurar a instalação anterior. Para desfazer a última instalação
+  concluída, feche a janela do BAM e execute na pasta extraída
+
+    bash instalar.sh --restaurar
+
+  A restauração recupera código, serviço e atalhos. As configurações
+  pessoais permanecem disponíveis. Guarde a pasta de recuperação enquanto
+  quiser poder voltar à instalação anterior.
+

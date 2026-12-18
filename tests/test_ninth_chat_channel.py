@@ -73,18 +73,26 @@ class ChatChannelTests(unittest.TestCase):
                           "aux_2", "aux_3", "aux_4"))
         self.assertEqual(core.POOL["chat"], "bam_chat")
 
-    def test_missing_chat_sink_does_not_block_eight(self):
-        known = {name: i for i, name in enumerate(
-            list(core.POOL.values())[:-1], 50)}
-        with patch.object(core, "sink_names", return_value=known):
-            self.assertEqual(core.ensure_pool(), known)
+    def test_missing_chat_recovers_without_touching_other_eight(self):
+        original = dict(zip(manager.POOL_SINKS.values(),range(50,59)))
+        missing = dict(original)
+        missing.pop("bam_chat")
+        with patch.object(core, "sink_names", side_effect=[missing, missing, missing, original]), \
+             patch.object(core, "module_table", return_value={}), \
+             patch.object(core, "pactl") as call, patch.object(core.time, "sleep"):
+            self.assertEqual(core.ensure_pool(), original)
+            call.assert_called_once_with("load-module", "module-null-sink",
+                                         "sink_name=bam_chat", "sink_properties=device.description=BAM_CHAT")
 
     def test_missing_an_original_sink_remains_blocking(self):
-        known = {name: i for i, name in enumerate(
-            list(core.POOL.values())[1:-1], 50)}
-        with patch.object(core, "sink_names", return_value=known):
+        known = dict(zip(list(core.POOL.values())[1:], range(50,58)))
+        with patch.object(core, "sink_names", return_value=known), \
+             patch.object(core, "module_table", return_value={}), \
+             patch.object(core, "pactl") as call, patch.object(core.time, "sleep"), \
+             patch.object(core.time, "monotonic", side_effect=[0,2]):
             with self.assertRaisesRegex(core.AudioError, "bam_browser"):
                 core.ensure_pool()
+            self.assertEqual(call.call_count, 1)
 
     def test_protected_app_remains_protected(self):
         self.profile(["game"])
@@ -111,17 +119,18 @@ class ChatChannelTests(unittest.TestCase):
                   "properties": {"application.id": "discord"}}
         sinks = {name: n for n, name in enumerate(
             list(core.POOL.values())[:-1], 100)}
-        with patch.object(core, "physical", return_value={controller.target}), \
-             patch.object(core, "current_config", return_value=manager.load_config()), \
-             patch.object(core, "sink_names", return_value=sinks), \
+        declared={88: {"name":"module-null-sink", "args":"sink_name=bam_chat"}}
+        with patch.object(core, "sink_names", return_value=sinks), \
+             patch.object(core, "module_table", return_value=declared), \
              patch.object(core, "json_list", return_value=[stream]), \
              patch.object(controller, "_move_playback") as moved, \
-             patch.object(controller, "reconcile_bridges", return_value={}):
-            self.assertEqual(controller.route_apps(), 0)
+             patch.object(core, "pactl") as call, patch.object(core.time, "sleep"), \
+             patch.object(core.time, "monotonic", side_effect=[0,2,3,5]):
+            for forced in [set(), {"discord"}]:
+                with self.assertRaisesRegex(core.AudioError, "bam_chat"):
+                    controller.route_apps(force_members=forced)
             moved.assert_not_called()
-            with self.assertRaisesRegex(core.AudioError, "Chat"):
-                controller.route_apps(force_members={"discord"})
-            moved.assert_not_called()
+            call.assert_not_called()
 
     def test_app_members_per_channel_remains_eight(self):
         self.assertEqual(manager.MAX_CHANNELS, 9)

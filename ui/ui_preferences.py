@@ -42,6 +42,7 @@ def normalize(data):
                     and all(type(v) is int and 1 <= v <= 100 for v in value)}
     return {
         'schema': SCHEMA,
+        'view': 'table' if data.get('view')=='table' else 'cards',
         'only_active': data.get('only_active') is True,
         'linked': cleaned,
         'link_ratios': clean_ratios,

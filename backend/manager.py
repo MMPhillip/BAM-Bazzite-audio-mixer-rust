@@ -268,7 +268,7 @@ def repair_protected_members():
 
 def get_app_key(stream):
     props = stream.get('properties') or {}
-    if stream.get('owner_module') is not None:
+    if stream.get('owner_module') not in (None, -1, 4294967295, '4294967295', '-1', 'n/a', ''):
         # Loopbacks and module-owned streams are never app candidates.
         return None
     names = [props.get('application.id'), props.get('application.process.binary'),

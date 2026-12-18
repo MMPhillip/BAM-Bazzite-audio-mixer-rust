@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Manual de funções](MANUAL-DE-FUNCOES.md)
 
-Este guia descreve o pacote 0.9.39. A [versão do código no GitHub](../VERSION.txt) ainda é 0.9.38.26. Os caminhos `app/` pertencem ao ZIP. A comparação dos diretórios `app/backend/` das versões 0.9.38.31 e 0.9.39 encontrou somente a alteração da constante `VERSION`.
+A [versão integrada 0.9.39](../VERSION.txt) mantém a lógica de roteamento da 0.9.38.31 e incorpora o catálogo e a API de plugins do GitHub. Os caminhos com prefixo `app/` indicam a estrutura do ZIP original. No repositório, `backend/` e `ui/` estão na raiz.
 
 ## Caminho do áudio
 
@@ -55,10 +55,10 @@ Por padrão, `~/.config/bam-mixer-v0938/` contém `channels.json`, `audio.json` 
 
 ## Plugins e processamento offline
 
-O checkout 0.9.38.26 contém o catálogo e o host LADSPA descritos a seguir. O ZIP 0.9.39 conserva pastas locais de plugins e presets na atualização, mas não inclui esses módulos de desenvolvimento nem uma cadeia de efeitos em tempo real.
+O instalador do GitHub inclui `backend/plugins.py` e `backend/ladspa_host.py`. O ZIP original 0.9.39 preservava pastas locais de plugins e presets na atualização, mas não incluía esses módulos. A interface de áudio ao vivo permanece independente do processamento offline.
 
 
-A arquitetura futura terá: catálogo de plugins Linux, configuração persistente de cadeias por canal, host DSP **separado da GTK** e adaptador de áudio com bypass e recuperação de falhas, evitando interferir na rota Monitor/Stream. A fundação atual está em `backend/plugins.py`, com API e CLI; executa somente leitura de diretórios e gravação de JSON, **sem carregar bibliotecas nativas nem módulos PipeWire**. Um único diretório de pesquisa escolhido pelo usuário, inclusive subpastas, sem varredura global. LV2/LADSPA são a primeira prioridade de execução; CLAP/VST3 Linux catalogados para integração posterior. Plugins Windows, Wine, Yabridge e Carla excluídos. Presets e cadeias são dados de configuração, não sinal de DSP ativo.
+O catálogo usa uma pasta escolhida pelo usuário e suas subpastas. A API e a CLI administram o catálogo, as cadeias em bypass e os presets. O carregamento de bibliotecas LADSPA ocorre no processo de renderização separado. O cadastro de um efeito não implica processamento em tempo real.
 
 
 ## v0.9.38.25 — host LADSPA offline separado
